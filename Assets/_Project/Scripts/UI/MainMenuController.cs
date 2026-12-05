@@ -118,9 +118,17 @@ namespace TDTS.UI
             eyeSlash.SetActive(false);
         }
 
+        private bool uiAnimating;
+        private const float UiSlide = 160f;     // how far each piece travels off screen-side
+        private const float UiCloseTime = 0.32f, UiOpenTime = 0.42f, UiStagger = 0.035f;
+
         private void ToggleUi()
         {
+            if (uiAnimating) return;
             uiHidden = !uiHidden;
+            eyeSlash.SetActive(uiHidden);
+            hideToggle.SetAsLastSibling();
+            StartCoroutine(PopEye());
             if (uiHidden)
             {
                 hiddenByToggle.Clear();
@@ -128,18 +136,77 @@ namespace TDTS.UI
                 {
                     GameObject child = canvas.GetChild(i).gameObject;
                     if (child == hideToggle.gameObject || !child.activeSelf) continue;
-                    child.SetActive(false);
                     hiddenByToggle.Add(child);
                 }
+                StartCoroutine(AnimateUi(false));
             }
-            else
+            else StartCoroutine(AnimateUi(true));
+        }
+
+        // Each piece slides toward its nearest side of the screen and fades; full-screen pieces (the frame) only fade.
+        // Pieces leave one after another and come back in the same order, settling with a small overshoot.
+        private System.Collections.IEnumerator AnimateUi(bool opening)
+        {
+            uiAnimating = true;
+            var pieces = new List<(GameObject go, RectTransform rect, CanvasGroup group, Vector2 home, Vector2 away)>();
+            float canvasWidth = ((RectTransform)canvas).rect.width;
+            foreach (GameObject child in hiddenByToggle)
             {
-                foreach (GameObject child in hiddenByToggle)
-                    if (child != null) child.SetActive(true);
-                hiddenByToggle.Clear();
+                if (child == null) continue;
+                if (opening) child.SetActive(true);
+                var rect = (RectTransform)child.transform;
+                var group = child.GetComponent<CanvasGroup>();
+                if (group == null) group = child.AddComponent<CanvasGroup>(); // Unity null: ?? would not catch it
+                Vector3 centre = canvas.InverseTransformPoint(rect.TransformPoint(rect.rect.center));
+                bool fullScreen = rect.rect.width >= canvasWidth * 0.9f;
+                float side = fullScreen ? 0f : Mathf.Sign(centre.x);
+                pieces.Add((child, rect, group, rect.anchoredPosition, rect.anchoredPosition + new Vector2(side * UiSlide, 0f)));
             }
-            eyeSlash.SetActive(uiHidden);
-            hideToggle.SetAsLastSibling();
+
+            float duration = opening ? UiOpenTime : UiCloseTime;
+            float total = duration + UiStagger * Mathf.Max(0, pieces.Count - 1);
+            for (float t = 0f; t < total; t += Time.unscaledDeltaTime)
+            {
+                for (int i = 0; i < pieces.Count; i++)
+                {
+                    var p = pieces[i];
+                    if (p.rect == null) continue;
+                    float k = Mathf.Clamp01((t - i * UiStagger) / duration);
+                    float shown = opening ? EaseOutBack(k) : 1f - k * k; // 1 = home, 0 = away
+                    p.rect.anchoredPosition = Vector2.LerpUnclamped(p.away, p.home, shown);
+                    p.group.alpha = Mathf.Clamp01(opening ? k * 1.6f : 1f - k * 1.3f);
+                }
+                yield return null;
+            }
+
+            foreach (var p in pieces)
+            {
+                if (p.rect == null) continue;
+                p.rect.anchoredPosition = p.home;
+                p.group.alpha = 1f;
+                if (!opening) p.go.SetActive(false);
+            }
+            if (opening) hiddenByToggle.Clear();
+            uiAnimating = false;
+        }
+
+        private static float EaseOutBack(float k)
+        {
+            const float c = 1.4f;
+            float x = k - 1f;
+            return 1f + (c + 1f) * x * x * x + c * x * x;
+        }
+
+        // The eye button gives a quick squash-and-pop when pressed
+        private System.Collections.IEnumerator PopEye()
+        {
+            for (float t = 0f; t < 0.22f; t += Time.unscaledDeltaTime)
+            {
+                float k = t / 0.22f;
+                hideToggle.localScale = Vector3.one * (1f + 0.25f * Mathf.Sin(k * Mathf.PI) * (1f - k));
+                yield return null;
+            }
+            hideToggle.localScale = Vector3.one;
         }
 
         // Logo drops in with a small bounce, first load only
