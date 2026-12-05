@@ -737,10 +737,12 @@ namespace TDTS.UI
             var door = NewRect(upper ? "DoorTop" : "DoorBottom", root, upper ? new Vector2(0f, 0.5f) : Vector2.zero, upper ? Vector2.one : new Vector2(1f, 0.5f), Vector2.zero, Vector2.zero);
             door.anchoredPosition = new Vector2(0f, upper ? 560f : -560f);
             door.gameObject.AddComponent<Image>().color = new Color32(0x2C, 0x30, 0x32, 255);
+            door.GetComponent<Image>().raycastTarget = false; // decoration only: never swallow clicks meant for the results
             // a lip of lighter steel where the two doors meet, and a row of rivets
             var lip = NewRect("Lip", door, upper ? Vector2.zero : new Vector2(0f, 1f), upper ? new Vector2(1f, 0f) : Vector2.one,
                 upper ? Vector2.zero : new Vector2(0f, -18f), upper ? new Vector2(0f, 18f) : Vector2.zero);
             lip.gameObject.AddComponent<Image>().color = new Color32(0x5A, 0x60, 0x62, 255);
+            lip.GetComponent<Image>().raycastTarget = false;
             for (int i = 0; i < 16; i++)
             {
                 var rivet = NewRect("Rivet", door, new Vector2((i + 0.5f) / 16f, upper ? 0f : 1f), new Vector2((i + 0.5f) / 16f, upper ? 0f : 1f), Vector2.zero, Vector2.zero);
@@ -749,6 +751,7 @@ namespace TDTS.UI
                 Image dot = rivet.gameObject.AddComponent<Image>();
                 dot.sprite = CircleSprite();
                 dot.color = new Color32(0x7A, 0x80, 0x82, 255);
+                dot.raycastTarget = false;
             }
             return door;
         }

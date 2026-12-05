@@ -25,8 +25,9 @@ namespace TDTS.UI
         private static readonly Vector2 WheelCentre = new Vector2(960f, 540f);          // where the wheel sprite was drawn
         private static readonly Vector2[] WheelsAt = { new Vector2(749.6f, 808.4f), new Vector2(1251f, 808.4f) };
         private static readonly Vector2 Tailpipe = new Vector2(1420f, 812f);
-        private static readonly int[] RoosterBox = { 495, 647, 153, 140 };
-        private static readonly Vector2 RoosterFeet = new Vector2(553f, 768f);
+        // On the open road in front of the jeepney, clear of the menu buttons on the left
+        private static readonly int[] RoosterBox = { 922, 872, 153, 140 };
+        private static readonly Vector2 RoosterFeet = new Vector2(980f, 993f);
         private static readonly int[] CatBox = { 1598, 266, 48, 48 };
         private static readonly int[] CatEyesBox = { 1611, 283, 20, 6 };
         private static readonly int[] CatTailBox = { 1638, 276, 40, 30 };

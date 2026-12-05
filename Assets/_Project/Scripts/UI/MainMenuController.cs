@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -272,7 +273,45 @@ namespace TDTS.UI
             label.enableAutoSizing = true;
             label.fontSizeMin = 16f;
             label.fontSizeMax = size;
+            if (sprite != null) PaintSignLetters(label, IsQuiet(text));
             return button;
+        }
+
+        // ---------- Button lettering ----------
+
+        // Painted-sign letters for the menu buttons: a warm gold gradient, a dark brown outline and a soft
+        // drop shadow, so the labels read on the wooden plates without being flat white
+        private static readonly Color SignTop = new Color32(0xFF, 0xEC, 0xB8, 255);
+        private static readonly Color SignBottom = new Color32(0xF5, 0xA6, 0x3C, 255);
+        private static readonly Color QuietTop = new Color32(0xF2, 0xEA, 0xDA, 255);
+        private static readonly Color QuietBottom = new Color32(0xC2, 0xB6, 0xA2, 255);
+        private static readonly Color SignInk = new Color32(0x2A, 0x14, 0x0A, 255);
+        private static readonly Dictionary<Material, Material> signMaterials = new Dictionary<Material, Material>();
+
+        private static bool IsQuiet(string text) => text == "QUIT";
+
+        private static void PaintSignLetters(TextMeshProUGUI label, bool quiet)
+        {
+            label.color = Color.white; // the gradient carries the colour
+            label.enableVertexGradient = true;
+            Color top = quiet ? QuietTop : SignTop, bottom = quiet ? QuietBottom : SignBottom;
+            label.colorGradient = new VertexGradient(top, top, bottom, bottom);
+
+            Material source = label.fontSharedMaterial;
+            if (source == null) return;
+            if (!signMaterials.TryGetValue(source, out Material sign) || sign == null)
+            {
+                sign = new Material(source) { name = source.name + " (Sign)" };
+                sign.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.16f);
+                sign.SetColor(ShaderUtilities.ID_OutlineColor, SignInk);
+                sign.EnableKeyword(ShaderUtilities.Keyword_Underlay);
+                sign.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0f, 0f, 0f, 0.55f));
+                sign.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0.35f);
+                sign.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, -0.6f);
+                sign.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.25f);
+                signMaterials[source] = sign;
+            }
+            label.fontSharedMaterial = sign;
         }
 
         // 01-9: name, wins and streak; tap to open the profile
@@ -371,11 +410,21 @@ namespace TDTS.UI
             // hung off the stall's left side, so it covers none of the goods
             Tag(shop, "Cans", $"{Wardrobe.Cans}<size=50%> CANS</size>", new Vector2(0f, 0f), new Vector2(-100f, 146f), new Vector2(24f, 196f), UITheme.Gold, UITheme.Charcoal, 26, -6f);
             // Design feedback (Nov 26): the caption sits on the red awning (the stall's roof)
-            var note = NewText("Note", shop, 15, FontStyles.Bold, TextAlignmentOptions.Center,
-                new Vector2(0.06f, 0.8f), new Vector2(0.94f, 0.93f), Vector2.zero, Vector2.zero);
-            note.text = "Dress up  ·  bring cans home from every game";
+            // A dark strip behind it keeps it readable over the busy awning stripes
+            var strip = NewRect("NoteStrip", shop, new Vector2(0.08f, 0.79f), new Vector2(0.92f, 0.94f), Vector2.zero, Vector2.zero);
+            Rounded(strip.gameObject.AddComponent<Image>(), new Color(0.11f, 0.06f, 0.04f, 0.88f), 10).raycastTarget = false;
+            var stripEdge = strip.gameObject.AddComponent<Outline>();
+            stripEdge.effectColor = new Color(UITheme.Gold.r, UITheme.Gold.g, UITheme.Gold.b, 0.7f);
+            stripEdge.effectDistance = new Vector2(1.5f, -1.5f);
+            var note = NewText("Note", strip, 18, FontStyles.Bold, TextAlignmentOptions.Center,
+                Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
+            note.text = "DRESS UP  <color=#F5A63C>·</color>  bring cans home from every game";
             note.color = UITheme.Cream;
-            note.gameObject.AddComponent<Shadow>().effectColor = new Color(0.2f, 0.03f, 0.02f, 0.9f);
+            note.enableAutoSizing = true;
+            note.fontSizeMin = 12f;
+            note.fontSizeMax = 18f;
+            note.textWrappingMode = TextWrappingModes.NoWrap;
+            note.raycastTarget = false;
         }
 
         /// <summary>Opens DRESS UP over the menu; the mirror shows the new look when you come back.</summary>
