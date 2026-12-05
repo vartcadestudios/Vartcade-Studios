@@ -16,7 +16,7 @@ namespace TDTS.UI
     public static class MenuScreens
     {
         private static readonly Color FieldColor = new Color32(0x0C, 0x0F, 0x1A, 255);
-        private static readonly Color MutedText = new Color32(0xA9, 0xAE, 0xBD, 255);
+        private static readonly Color MutedText = new Color32(0xC9, 0xC2, 0xB2, 255); // HintColor: readable on the dark inset
 
         // ---------- How to play ----------
 
@@ -71,7 +71,7 @@ namespace TDTS.UI
                 "<b>Tap the draw pile</b> to Scavenge.\n" +
                 "The <b>log</b> in the middle tells you what just happened and how many actions you have left.\n\n" +
                 "Press <b>Esc</b> any time for the menu, these rules and the settings.\n\n" +
-                "<color=#E07A2E><b>Trust no one.</b></color>"),
+                "<size=150%><color=#FF6A3D><b>TRUST NO ONE.</b></color></size>"),
         };
 
         // One picture per page (Resources paths); a page whose picture is missing just shows its text wide
@@ -88,36 +88,46 @@ namespace TDTS.UI
         public static GameObject HowToPlay(Transform canvas, Action onClose = null)
         {
             RectTransform overlay = Overlay("HowToPlay", canvas);
-            var panel = NewPanel("Panel", overlay, new Vector2(-620f, -390f), new Vector2(620f, 390f));
+            var panel = NewPanel("Panel", overlay, new Vector2(-620f, -410f), new Vector2(620f, 410f));
 
-            var heading = NewText("Heading", panel, 26, FontStyles.Bold, TextAlignmentOptions.Left,
-                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -76f), new Vector2(-56f, -36f));
+            // Header: the screen's name on the left, the game's one rule on the right
+            var heading = SundownFonts.Poster(NewText("Heading", panel, 40, FontStyles.Normal, TextAlignmentOptions.Left,
+                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -104f), new Vector2(-56f, -44f)));
             heading.text = "HOW TO PLAY";
-            heading.characterSpacing = 4f;
-            heading.color = AccentColor;
+            heading.characterSpacing = 6f;
+            heading.color = TextColor;
+
+            var motto = SundownFonts.Poster(NewText("Motto", panel, 40, FontStyles.Normal, TextAlignmentOptions.Right,
+                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -104f), new Vector2(-56f, -44f)));
+            motto.text = "TRUST NO ONE.";
+            motto.characterSpacing = 6f;
+            motto.color = new Color32(0xFF, 0x6A, 0x3D, 255);
+            var mottoGlow = motto.gameObject.AddComponent<Shadow>();
+            mottoGlow.effectColor = new Color(0.55f, 0.08f, 0.02f, 0.9f);
+            mottoGlow.effectDistance = new Vector2(3f, -3f);
 
             var title = SundownFonts.Poster(NewText("Title", panel, 56, FontStyles.Normal, TextAlignmentOptions.Left,
-                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -230f), new Vector2(-56f, -150f)));
+                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -250f), new Vector2(-56f, -176f)));
 
             var body = NewText("Body", panel, 28, FontStyles.Normal, TextAlignmentOptions.TopLeft,
-                Vector2.zero, new Vector2(0.62f, 1f), new Vector2(56f, 120f), new Vector2(0f, -250f));
+                Vector2.zero, new Vector2(0.62f, 1f), new Vector2(56f, 132f), new Vector2(0f, -266f));
 
             // Design feedback (Nov 26): every page has a picture from the game's own art on the right
-            var picture = NewRect("Picture", panel, new Vector2(0.65f, 0f), Vector2.one, new Vector2(0f, 130f), new Vector2(-56f, -160f));
+            var picture = NewRect("Picture", panel, new Vector2(0.65f, 0f), Vector2.one, new Vector2(0f, 130f), new Vector2(-56f, -186f));
             Image pictureImage = picture.gameObject.AddComponent<Image>();
             pictureImage.preserveAspect = true;
             pictureImage.raycastTarget = false;
             var pictureShadow = picture.gameObject.AddComponent<Shadow>();
             pictureShadow.effectColor = new Color(0f, 0f, 0f, 0.5f);
             pictureShadow.effectDistance = new Vector2(6f, -8f);
-            body.color = new Color(TextColor.r, TextColor.g, TextColor.b, 0.9f);
+            body.color = TextColor;
             body.lineSpacing = 12f;
             body.enableAutoSizing = true;
             body.fontSizeMin = 18f;
             body.fontSizeMax = 28f;
 
             // Tabs across the top
-            var tabs = NewRect("Tabs", panel, new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -140f), new Vector2(-56f, -84f));
+            var tabs = NewRect("Tabs", panel, new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -168f), new Vector2(-56f, -112f));
             var row = tabs.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.spacing = 10f;
             row.childControlWidth = row.childControlHeight = true;
@@ -134,7 +144,7 @@ namespace TDTS.UI
                 pictureImage.sprite = art;
                 pictureImage.enabled = art != null;
                 body.rectTransform.anchorMax = new Vector2(art != null ? 0.62f : 1f, 1f);
-                body.rectTransform.offsetMax = new Vector2(art != null ? 0f : -56f, -250f);
+                body.rectTransform.offsetMax = new Vector2(art != null ? 0f : -56f, -266f);
                 if (art != null) Motion.PopIn(picture, 0.3f, 0f, 0.85f);
                 for (int i = 0; i < tabButtons.Count; i++)
                     tabButtons[i].colors = Tints(i == page ? AccentColor : ButtonColor);
@@ -145,7 +155,7 @@ namespace TDTS.UI
                 tabButtons.Add(MakeButton(tabs, Pages[i].tab, ButtonColor, () => Show(index), 20));
             }
 
-            var footer = NewRect("Footer", panel, Vector2.zero, new Vector2(1f, 0f), new Vector2(56f, 36f), new Vector2(-56f, 100f));
+            var footer = NewRect("Footer", panel, Vector2.zero, new Vector2(1f, 0f), new Vector2(56f, 46f), new Vector2(-56f, 108f));
             var buttons = footer.gameObject.AddComponent<HorizontalLayoutGroup>();
             buttons.spacing = 14f;
             buttons.childControlWidth = buttons.childControlHeight = true;
@@ -167,7 +177,7 @@ namespace TDTS.UI
             FitToHeight(panel, overlay, 1016f); // all of it shows on wide phones
 
             var title = SundownFonts.Poster(NewText("Title", panel, 56, FontStyles.Normal, TextAlignmentOptions.Left,
-                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -120f), new Vector2(-56f, -36f)));
+                new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -126f), new Vector2(-56f, -46f)));
             title.text = "SETTINGS";
 
             float y = -150f;
@@ -175,7 +185,7 @@ namespace TDTS.UI
             {
                 var text = NewText(label, panel, 28, FontStyles.Bold, TextAlignmentOptions.Left,
                     new Vector2(0f, 1f), new Vector2(0.45f, 1f), new Vector2(56f, y - 70f), new Vector2(0f, y));
-                text.text = $"{label}\n<size=70%><color=#A9AEBD>{hint}</color></size>";
+                text.text = $"{label}\n<size=72%><color=#C9C2B2>{hint}</color></size>";
                 text.fontStyle = FontStyles.Normal;
                 var control = NewRect(label + "Control", panel, new Vector2(0.45f, 1f), new Vector2(1f, 1f),
                     new Vector2(12f, y - 58f), new Vector2(-56f, y - 10f));

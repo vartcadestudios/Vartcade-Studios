@@ -22,6 +22,10 @@ namespace TDTS.UI
         public static readonly Color ButtonColor = new Color32(0x2A, 0x31, 0x45, 255);
         public static readonly Color AccentColor = new Color32(0xE0, 0x7A, 0x2E, 255);
         public static readonly Color TextColor = new Color32(0xE8, 0xE4, 0xDA, 255);
+        /// <summary>Pop-up reading surface and the secondary (hint) text that sits on it.</summary>
+        public static readonly Color PanelSurface = new Color32(0x14, 0x12, 0x10, 238);
+        public static readonly Color HintColor = new Color32(0xC9, 0xC2, 0xB2, 255);
+        public const float PanelInset = 30f;
         public static readonly Color PanelEdge = new Color32(0xFF, 0xFF, 0xFF, 22);
         private static readonly Color CardBackEdge = new Color32(0x6B, 0x33, 0x1E, 255);
         private static readonly Color CardBackColor = new Color32(0x1A, 0x1C, 0x33, 255);
@@ -118,6 +122,11 @@ namespace TDTS.UI
                 back.type = Image.Type.Sliced;
                 back.pixelsPerUnitMultiplier = 0.5f; // chunkier rivets and edges at panel size
                 back.color = Color.white;
+                // The streaky grey plate fights with text: a dark inset inside the rivets gives every
+                // pop-up the same calm, high-contrast reading surface
+                var inset = NewRect("Inset", panel, Vector2.zero, Vector2.one, new Vector2(PanelInset, PanelInset), new Vector2(-PanelInset, -PanelInset));
+                Rounded(inset.gameObject.AddComponent<Image>(), PanelSurface, 14).raycastTarget = false;
+                inset.SetAsFirstSibling();
             }
             else WoodPanel(back);
             var shadow = panel.gameObject.AddComponent<Shadow>();

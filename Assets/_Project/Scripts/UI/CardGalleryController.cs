@@ -73,19 +73,23 @@ namespace TDTS.UI
             float h = Mathf.Min(147f, 606f / sections.Length - 72f), w = h * 0.709f;
             float top = 104f;
             int dealt = 0;
+            // Headings and names live on their own layer above the cards, so a hovered (lifted,
+            // enlarged) card never covers text
+            RectTransform cardLayer = Board.Rect(rows, "Cards", 0f, 0f, 1280f, 720f);
+            RectTransform labels = Board.Rect(rows, "Labels", 0f, 0f, 1280f, 720f);
             foreach (var (title, cards) in sections)
             {
                 // One card per type, with how many there are
                 var types = cards.GroupBy(c => backs ? BackKey(c) : FrontKey(c)).OrderBy(g => g.Key).ToList();
-                Board.Text(rows, "Section", title, 60f, top, 600f, 18f, 16f, UITheme.Gold, BoardFont.Title, letterSpacing: 2f);
-                Board.Rect(rows, "Rule", 60f, top + 22f, 1160f, 1.5f).gameObject.AddComponent<Image>().color = UITheme.WithAlpha(UITheme.Gold, 0.35f);
+                Board.Text(labels, "Section", title, 60f, top, 600f, 18f, 16f, UITheme.Gold, BoardFont.Title, letterSpacing: 2f);
+                Board.Rect(labels, "Rule", 60f, top + 22f, 1160f, 1.5f).gameObject.AddComponent<Image>().color = UITheme.WithAlpha(UITheme.Gold, 0.35f);
                 float step = w + 34f;
                 float left = 640f - (types.Count * step - 34f) / 2f;
                 for (int i = 0; i < types.Count; i++)
                 {
                     CardData sample = types[i].First();
                     int count = types[i].Count();
-                    RectTransform slot = Board.Rect(rows, "Type", left + i * step, top + 32f, w, h);
+                    RectTransform slot = Board.Rect(cardLayer, "Type", left + i * step, top + 32f, w, h);
                     // A little stack behind when there's more than one
                     for (int k = Mathf.Min(2, count - 1); k >= 1; k--)
                     {
@@ -98,7 +102,7 @@ namespace TDTS.UI
                     CardFace.Draw(face, sample, w, h, false, backs);
                     RectTransform badge = Board.Ellipse(slot, "Count", w - 22f, -10f, 32f, 32f, UITheme.Gold, UITheme.Charcoal, 2f);
                     Board.Text(badge, "N", $"×{count}", 0f, 0f, 32f, 32f, 13f, UITheme.Charcoal, BoardFont.Title, align: TextAlignmentOptions.Center);
-                    Board.Text(rows, "Name", backs ? sample.BackName : sample.FrontName, left + i * step - 10f, top + 36f + h, w + 20f, 16f, 12f,
+                    Board.Text(labels, "Name", backs ? sample.BackName : sample.FrontName, left + i * step - 10f, top + 36f + h, w + 20f, 16f, 12f,
                         UITheme.Cream, bold: true, align: TextAlignmentOptions.Top);
 
                     Image hit = slot.gameObject.AddComponent<Image>();
@@ -108,6 +112,7 @@ namespace TDTS.UI
                 }
                 top += 32f + h + 40f;
             }
+            labels.SetAsLastSibling();
         }
 
         private static string FrontKey(CardData c) =>
@@ -116,7 +121,7 @@ namespace TDTS.UI
         private static string BackKey(CardData c) => c.back switch
         {
             BackType.Supply => "0" + (int)c.backSupply,
-            BackType.Trash => "1" + (int)c.frontSupply,
+            BackType.Trash => "1" + CardArt.Back(c)?.name, // group by the art shown, so each tile matches its count
             BackType.BunkerKey => "3" + (int)c.frontSupply,
             _ => "2" + (int)c.nightAction,
         };
