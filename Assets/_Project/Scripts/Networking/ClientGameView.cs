@@ -102,6 +102,9 @@ namespace TDTS.Networking
 
         public IReadOnlyList<string> PlayLog => playLog;
 
+        private readonly List<PlayerData> phaseTurnOrder = new List<PlayerData>();
+        public IReadOnlyList<PlayerData> PhaseTurnOrder => phaseTurnOrder;
+        public CardData OfferedCard { get; private set; }
         public bool HasPendingTrade => hasSnapshot && snap.tradeFrom >= 0;
         public PlayerData TradeTo => HasPendingTrade ? Seat(snap.tradeTo) : null;
         public float TradeSecondsLeft => HasPendingTrade ? Mathf.Max(0f, tradeEndsAt - Time.time) : 0f;
@@ -138,6 +141,10 @@ namespace TDTS.Networking
                 players[i].resultReason = next.resultReasons != null && i < next.resultReasons.Length ? next.resultReasons[i] : "";
             }
 
+            phaseTurnOrder.Clear();
+            if (next.phaseTurnOrder != null)
+                foreach (int index in next.phaseTurnOrder) phaseTurnOrder.Add(players[index]);
+            OfferedCard = HasPendingTrade ? next.offeredCard.ToCard() : null;
             localPlayer = Seat(next.yourSeat);
             if (localPlayer != null && next.hand != null)
                 foreach (CardSnapshot card in next.hand) localPlayer.hand.Add(card.ToCard());

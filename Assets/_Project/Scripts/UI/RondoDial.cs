@@ -402,7 +402,7 @@ namespace TDTS.UI
             var eyebrow = NewText("Eyebrow", banner, 22, FontStyles.Bold, TextAlignmentOptions.Center,
                 new Vector2(0f, 1f), Vector2.one, new Vector2(left, -66f), new Vector2(-30f, -24f));
             eyebrow.text = $"DAY {view.CurrentDay}  ·  THE RONDO LANDS ON";
-            eyebrow.characterSpacing = 14f;
+            eyebrow.characterSpacing = 4f;
             eyebrow.color = ink;
 
             var name = SundownFonts.UseTitle(NewText("Name", banner, 76, FontStyles.Normal, TextAlignmentOptions.Center,

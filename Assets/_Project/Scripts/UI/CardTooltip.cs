@@ -139,7 +139,7 @@ namespace TDTS.UI
             var label = NewRect("Line", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero).gameObject.AddComponent<TextMeshProUGUI>();
             if (font == BoardFont.Title) SundownFonts.UseTitle(label); else SundownFonts.Use(label);
             label.fontSize = size * Board.S;
-            label.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
+            label.fontStyle = bold && font != BoardFont.Title ? FontStyles.Bold : FontStyles.Normal;
             label.color = color;
             label.textWrappingMode = TextWrappingModes.Normal;
             label.raycastTarget = false;

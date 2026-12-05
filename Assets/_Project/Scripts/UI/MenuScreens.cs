@@ -93,7 +93,7 @@ namespace TDTS.UI
             var heading = NewText("Heading", panel, 26, FontStyles.Bold, TextAlignmentOptions.Left,
                 new Vector2(0f, 1f), Vector2.one, new Vector2(56f, -76f), new Vector2(-56f, -36f));
             heading.text = "HOW TO PLAY";
-            heading.characterSpacing = 18f;
+            heading.characterSpacing = 4f;
             heading.color = AccentColor;
 
             var title = SundownFonts.Poster(NewText("Title", panel, 56, FontStyles.Normal, TextAlignmentOptions.Left,

@@ -34,6 +34,7 @@ namespace TDTS.UI
             new Member("GAME DEVELOPER", "Jairus Carl Esteban", "esteban"),
             new Member("GAME DESIGNER", "Andrea Marie Barros", "barros"),
             new Member("GAME ARTIST", "Rico Lyndon Cuevas", "cuevas"),
+            new Member("GUILD", "Raissel Hombre Velasco", ""),
             new Member("DEVLOGS & GUILD", "Klarence Geriz Dalagan Cabrera", "anonymous"), // an anonymous profile picture until there is a photo
         };
 
@@ -49,7 +50,9 @@ namespace TDTS.UI
             "<color=#B53B32>ILLUSTRATIONS</color>\n" +
             "Andrea Marie Barros · Rex Jean Villa · Rico Lyndon Cuevas <color=#6A5A48>(Game Artist)</color>\n\n" +
             "<color=#B53B32>GUILD & DEVLOGS</color>\n" +
-            "Kennyron Vargas <color=#6A5A48>(Head Guilder)</color> · Klarence Geriz Dalagan Cabrera <color=#6A5A48>(Devlogs & Guild)</color>\n\n" +
+            "Kennyron Vargas <color=#6A5A48>(Head Guilder)</color>\n" +
+            "Klarence Geriz Dalagan Cabrera <color=#6A5A48>(Devlogs & Guild)</color>\n" +
+            "Raissel Hombre Velasco <color=#6A5A48>(Guild)</color>\n\n" +
             "<color=#B53B32>ONLINE</color>\n" +
             "Unity Multiplayer Services and Relay\n\n" +
             "<color=#B53B32>MUSIC</color>\n" +
@@ -138,7 +141,8 @@ namespace TDTS.UI
             for (int i = 0; i < Team.Length; i++)
             {
                 int col = i % columns, row = i / columns;
-                float x = gap + col * (CardW + gap) + CardW / 2f;
+                int rowCount = Mathf.Min(columns, Team.Length - row * columns);
+                float x = width / 2f + (col - (rowCount - 1) / 2f) * (CardW + gap);
                 float top = y + row * (CardH + RowGap);
                 cards.Add(Polaroid(content, Team[i], x, top, Tilts[i % Tilts.Length]));
             }

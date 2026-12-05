@@ -121,6 +121,8 @@ namespace TDTS.Networking
         public CardSnapshot[] hand;    // your own hand only
         public CardSnapshot[] fronts;  // every seat's fronts in seat order, handCounts[i] of them each
 
+        public int[] phaseTurnOrder;
+        public CardSnapshot offeredCard;
         public int tradeFrom;          // -1 = no trade waiting
         public int tradeTo;
         public int tradeWanted;        // the card asked for, as an index into tradeTo's hand
@@ -154,7 +156,9 @@ namespace TDTS.Networking
             SerializeCards(serializer, ref hand);
             SerializeCards(serializer, ref fronts);
 
+            SerializeArray(serializer, ref phaseTurnOrder);
             serializer.SerializeValue(ref tradeFrom);
+            if (tradeFrom >= 0) serializer.SerializeValue(ref offeredCard);
             serializer.SerializeValue(ref tradeTo);
             serializer.SerializeValue(ref tradeWanted);
             serializer.SerializeValue(ref tradeSecondsLeft);

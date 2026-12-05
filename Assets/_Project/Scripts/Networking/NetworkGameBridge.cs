@@ -202,7 +202,7 @@ namespace TDTS.Networking
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void ChatRpc(int line, RpcParams rpcParams = default)
         {
-            if (TrySeat(rpcParams, out PlayerData me)) HostSay(gm.Players.IndexOf(me), line);
+            if (TrySeat(rpcParams, out PlayerData me)) HostSay(IndexOf(me), line);
         }
 
         /// <summary>Host only: shows a line from this seat on every device (2.5 s apart per seat, so nobody floods it).</summary>
@@ -230,6 +230,14 @@ namespace TDTS.Networking
 
         private PlayerData SeatAt(int seat) => seat >= 0 && seat < gm.Players.Count ? gm.Players[seat] : null;
 
+        private int IndexOf(PlayerData player)
+        {
+            IReadOnlyList<PlayerData> players = gm.Players;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i] == player) return i;
+            return -1;
+        }
+
         // ---------- Host -> client snapshots ----------
 
         private void SendSnapshot(ulong client, PlayerData seat)
@@ -249,11 +257,6 @@ namespace TDTS.Networking
         private SeatSnapshot BuildSnapshot(PlayerData seat)
         {
             IReadOnlyList<PlayerData> players = gm.Players;
-            int IndexOf(PlayerData p)
-            {
-                for (int i = 0; i < players.Count; i++) if (players[i] == p) return i;
-                return -1;
-            }
 
             GameManager.TradeOffer trade = gm.PendingTrade;
             return new SeatSnapshot
@@ -284,6 +287,8 @@ namespace TDTS.Networking
                 hand = seat.hand.Select(c => gm.CurrentState == GameState.Sundown ? CardSnapshot.Revealed(c) : CardSnapshot.From(c)).ToArray(),
                 fronts = players.SelectMany(p => p.hand).Select(c => gm.CurrentState == GameState.Sundown ? CardSnapshot.Revealed(c) : CardSnapshot.FrontOf(c)).ToArray(),
 
+                phaseTurnOrder = gm.PhaseTurnOrder.Select(IndexOf).ToArray(),
+                offeredCard = trade != null ? CardSnapshot.FrontOf(trade.card) : default,
                 tradeFrom = trade != null ? IndexOf(trade.from) : -1,
                 tradeTo = trade != null ? IndexOf(trade.to) : -1,
                 tradeWanted = gm.TradeWantedIndex,

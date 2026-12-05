@@ -152,7 +152,10 @@ namespace TDTS.UI
             var title = SundownFonts.Poster(NewText("Title", logo, 150, FontStyles.Normal, TextAlignmentOptions.TopLeft,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero));
             title.text = $"TEN DAYS\n<color={UITheme.GoldHex}><size=82%>TO SUNDOWN</size></color>";
-            title.lineSpacing = -48f;
+            title.lineSpacing = -4f;
+            title.enableAutoSizing = true;
+            title.fontSizeMax = 150f;
+            title.fontSizeMin = 88f;
             var shadow = title.gameObject.AddComponent<Shadow>();
             shadow.effectColor = UITheme.Charcoal;
             shadow.effectDistance = new Vector2(6f, -6f);

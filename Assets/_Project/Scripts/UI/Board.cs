@@ -135,11 +135,14 @@ namespace TDTS.UI
             }
             label.text = text;
             label.fontSize = size * S;
-            label.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
+            label.fontStyle = bold && font != BoardFont.Title ? FontStyles.Bold : FontStyles.Normal;
             label.color = color;
             label.alignment = align;
             label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.overflowMode = TextOverflowModes.Overflow;
+            label.fontSizeMax = size * S;
+            label.fontSizeMin = size * S * 0.85f;
+            label.enableAutoSizing = true;
+            label.overflowMode = TextOverflowModes.Ellipsis;
             label.raycastTarget = false;
             // CSS letter-spacing is in px; TMP's is in 1/100 em
             if (letterSpacing != 0f) label.characterSpacing = letterSpacing / size * 100f;

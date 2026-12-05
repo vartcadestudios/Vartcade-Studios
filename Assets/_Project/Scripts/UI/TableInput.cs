@@ -386,7 +386,7 @@ namespace TDTS.UI
             card.gameObject.AddComponent<TimerTag>().label = timer;
             Motion.PopIn(Motion.Centre(card), 0.45f, 0.05f, 0.55f); // the offer bursts onto the screen
 
-            CardData theirs = GameManager.Instance?.PendingTrade?.card;
+            CardData theirs = view.OfferedCard;
             var hand = view.LocalPlayer.hand;
             int wanted = view.TradeWantedIndex;
             CardData yours = wanted >= 0 && wanted < hand.Count ? hand[wanted] : null;

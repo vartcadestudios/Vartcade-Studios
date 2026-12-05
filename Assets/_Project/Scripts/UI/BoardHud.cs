@@ -123,7 +123,7 @@ namespace TDTS.UI
             string last = log.Count > 0 ? System.Text.RegularExpressions.Regex.Replace(log[log.Count - 1], "<.*?>", "") : "";
             waitStatus.text = string.IsNullOrEmpty(last) || last.StartsWith("Day ") ? "Thinking..." : last;
 
-            List<PlayerData> order = TurnOrder();
+            var order = new List<PlayerData>(view.PhaseTurnOrder);
             int at = order.IndexOf(active);
             string Name(PlayerData p) => p == view.LocalPlayer ? "You" : p.playerName;
             var next = new List<string>();
@@ -144,20 +144,6 @@ namespace TDTS.UI
                 Board.Text(panel, "Line", line, 14f, 35f + i * 21f, 172f, 15f, 13f,
                     i < at ? Board.Hex("#8A8178") : i == at ? UITheme.Orange : UITheme.Cream, bold: i == at);
             }
-        }
-
-        /// <summary>This phase's turn order from the first player, following Reverse Turn when it's on.</summary>
-        private List<PlayerData> TurnOrder()
-        {
-            var players = new List<PlayerData>(view.Players);
-            if (GameManager.Instance != null && GameManager.Instance.TurnOrderReversed && players.Count > 1)
-            {
-                PlayerData first = players[0];
-                players.RemoveAt(0);
-                players.Reverse();
-                players.Insert(0, first);
-            }
-            return players;
         }
 
         // ---------- 05-5 Emotes ----------
@@ -237,7 +223,7 @@ namespace TDTS.UI
             title.enableAutoSizing = true;
             title.fontSizeMin = 12f;
             title.fontSizeMax = 24f * Board.S;
-            title.lineSpacing = -20f;
+            title.lineSpacing = 0f;
             Board.Text(peekPanel, "Note", "Only you see this. The card now shows an eye marker for you.", 119f, 106f, 205f, 34f, 12f, Muted)
                 .textWrappingMode = TextWrappingModes.Normal;
             Destroy(peekPanel.gameObject, 3f);

@@ -177,13 +177,20 @@ namespace TDTS.UI
             yield return new WaitForSecondsRealtime(delaySeconds);
 
             IGameView view = GameView.Current;
-            Canvas canvas = FindAnyObjectByType<Canvas>();
-            if (view == null || canvas == null) yield break;
+            if (view == null) yield break;
             var players = view.Players.ToList();
             PlayerData me = view.LocalPlayer;
 
-            root = NewRect("Ending", canvas.rootCanvas.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
-            root.SetAsLastSibling();
+            var ending = new GameObject("EndingCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            SceneManager.MoveGameObjectToScene(ending, gameObject.scene);
+            var canvas = ending.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 600; // above the Rondo wheel and quick chat during the final count
+            var scaler = ending.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            root = NewRect("Ending", ending.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
             var blocker = root.gameObject.AddComponent<Image>();
             blocker.color = new Color(0f, 0f, 0f, 0.001f); // swallows taps on the table underneath
 
@@ -589,7 +596,7 @@ namespace TDTS.UI
             star.sizeDelta = new Vector2(30f, 30f);
             star.localPosition = from;
             var text = NewText("Star", star, 40f, FontStyles.Normal, TextAlignmentOptions.Center, Vector2.zero, Vector2.one, new Vector2(-20f, -20f), new Vector2(20f, 20f));
-            text.text = "✦"; // four-pointed star
+            text.text = "+"; // rotating glint in the game's body font
             text.color = new Color(1f, 0.9f, 0.5f, 1f);
             float angle = i / 16f * Mathf.PI * 2f + UnityEngine.Random.Range(-0.2f, 0.2f);
             float reach = UnityEngine.Random.Range(300f, 520f);
@@ -706,7 +713,7 @@ namespace TDTS.UI
             StartCoroutine(Shake(root, 0.35f, 14f));
             var words = Label(root, "HatchWords", 64, true, TextAlignmentOptions.Center, 0, 500, 1920, 80, UITheme.Cream);
             words.text = "THE HATCH SHUTS";
-            words.characterSpacing = 10f;
+            words.characterSpacing = 4f;
             yield return new WaitForSecondsRealtime(1.1f);
 
             Destroy(countLayer.gameObject);

@@ -264,7 +264,7 @@ namespace TDTS.UI
             label.enableAutoSizing = true;
             label.fontSizeMin = 14f;
             label.fontSizeMax = 34f;
-            label.lineSpacing = -20f;
+            label.lineSpacing = 0f;
 
             // The scene's labels were placed by hand; centre every one in its button
             RectTransform rect = label.rectTransform;

@@ -84,7 +84,10 @@ namespace TDTS.Managers
         private int activeIndex = -1;
         private int turnDirection = 1;
         private int turnNumber;
-        private readonly HashSet<PlayerData> hadTurn = new HashSet<PlayerData>();
+        private readonly List<PlayerData> hadTurn = new List<PlayerData>();
+        private readonly List<PlayerData> phaseTurnOrder = new List<PlayerData>();
+        public IReadOnlyList<PlayerData> PhaseTurnOrder => phaseTurnOrder;
+        public CardData OfferedCard => pendingTrade?.card;
         private CardData stolenThisTurn;
         private bool stoleOrSwapped; // one Steal or Swap a night
 
@@ -994,6 +997,10 @@ namespace TDTS.Managers
         {
             PlayerData p = ActivePlayer;
             hadTurn.Add(p);
+            phaseTurnOrder.Clear();
+            phaseTurnOrder.AddRange(hadTurn);
+            foreach (PlayerData seat in PlayersInTurnOrderFrom(p))
+                if (!hadTurn.Contains(seat)) phaseTurnOrder.Add(seat);
             turnNumber++;
             selectedTarget = null;
             selectedCardIndex = -1;

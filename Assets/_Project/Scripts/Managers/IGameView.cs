@@ -41,6 +41,8 @@ namespace TDTS.Managers
         /// <summary>The play log as this device's player is allowed to see it (spec C1).</summary>
         IReadOnlyList<string> PlayLog { get; }
 
+        IReadOnlyList<PlayerData> PhaseTurnOrder { get; }
+        CardData OfferedCard { get; }
         bool HasPendingTrade { get; }
         PlayerData TradeTo { get; }
         float TradeSecondsLeft { get; }

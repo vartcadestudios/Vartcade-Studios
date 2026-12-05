@@ -98,6 +98,7 @@ namespace TDTS.UI
             // Design feedback: click an opponent to focus on them (and steal there at Night)
             if (TableInput.Current != null)
             {
+                if (GameView.Current.SelectedTarget != p) GameView.Current.SelectTarget(p);
                 TableInput.Current.OpenFocus(p);
                 return;
             }
