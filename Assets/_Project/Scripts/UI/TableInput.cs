@@ -44,7 +44,7 @@ namespace TDTS.UI
         private void Start()
         {
             view = GameView.Current;
-            Canvas c = FindAnyObjectByType<Canvas>();
+            Canvas c = TDTS.UI.SundownArt.MainCanvas();
             if (view == null || c == null) { enabled = false; return; }
             view.OnRefused += Refused;
             canvas = c.rootCanvas.transform;

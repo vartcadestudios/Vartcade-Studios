@@ -152,7 +152,7 @@ namespace TDTS.UI
         private void Awake()
         {
             Current = this;
-            Canvas canvas = FindAnyObjectByType<Canvas>();
+            Canvas canvas = TDTS.UI.SundownArt.MainCanvas();
             if (canvas == null) { enabled = false; return; }
             Transform root = canvas.rootCanvas.transform;
             BuildRoom(root);

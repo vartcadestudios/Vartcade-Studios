@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using TDTS.Data;
 
@@ -29,7 +28,7 @@ namespace TDTS.UI
 
         private void Start()
         {
-            EnsureCameraAndEventSystem();
+            SundownArt.EnsureCameraAndEventSystem();
             Transform canvas = BuildCanvas();
             board = Board.Create(canvas, PageColor, "GalleryBoard");
             Sprite room = ArtKit.Get("RoomV3/room_night");
@@ -138,19 +137,6 @@ namespace TDTS.UI
             SundownArt.MakeButton(buttons, "Backs", UITheme.Teal, () => { backs = true; Show(); }, 20);
             SundownArt.MakeButton(buttons, "Shuffle", UITheme.Brick, Deal, 20);
             SundownArt.MakeButton(buttons, "Menu", UITheme.Charcoal, () => UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu"), 20);
-        }
-
-        private static void EnsureCameraAndEventSystem()
-        {
-            if (Camera.main == null)
-            {
-                var cam = new GameObject("Main Camera", typeof(Camera)) { tag = "MainCamera" }.GetComponent<Camera>();
-                cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = PageColor;
-                cam.orthographic = true;
-            }
-            if (EventSystem.current == null)
-                new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
         }
 
         private Transform BuildCanvas()

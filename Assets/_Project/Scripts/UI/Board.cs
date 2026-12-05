@@ -142,7 +142,8 @@ namespace TDTS.UI
             label.fontSizeMax = size * S;
             label.fontSizeMin = size * S * 0.85f;
             label.enableAutoSizing = true;
-            label.overflowMode = TextOverflowModes.Ellipsis;
+            // Anton's full line metrics exceed the compact heading boxes, even when its glyphs fit.
+            label.overflowMode = font == BoardFont.Title ? TextOverflowModes.Overflow : TextOverflowModes.Ellipsis;
             label.raycastTarget = false;
             // CSS letter-spacing is in px; TMP's is in 1/100 em
             if (letterSpacing != 0f) label.characterSpacing = letterSpacing / size * 100f;

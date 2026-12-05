@@ -80,7 +80,7 @@ namespace TDTS.Managers
 
         private GameObject BuildMenu()
         {
-            Canvas canvas = FindAnyObjectByType<Canvas>();
+            Canvas canvas = TDTS.UI.SundownArt.MainCanvas();
             if (canvas == null) return null;
             Transform root = canvas.rootCanvas.transform;
             bool online = NetworkGameBridge.IsOnline;

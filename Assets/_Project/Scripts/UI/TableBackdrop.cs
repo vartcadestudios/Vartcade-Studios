@@ -50,7 +50,7 @@ namespace TDTS.UI
 
         private void Awake()
         {
-            Canvas canvas = FindAnyObjectByType<Canvas>();
+            Canvas canvas = TDTS.UI.SundownArt.MainCanvas();
             if (canvas == null)
             {
                 Debug.LogWarning("[TableBackdrop] No canvas in the scene.");

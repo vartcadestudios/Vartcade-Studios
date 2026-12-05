@@ -33,6 +33,21 @@ namespace TDTS.UI
 
         // ---------- Screens built in code (Main menu, Lobby, pop-ups) ----------
 
+        /// <summary>
+        /// The scene's main canvas: the root canvas drawn lowest. Overlays such as quick chat and the
+        /// Rondo make their own higher-sorted canvases, so FindAnyObjectByType can return one of them.
+        /// </summary>
+        public static Canvas MainCanvas()
+        {
+            Canvas best = null;
+            foreach (Canvas c in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Exclude))
+            {
+                Canvas root = c.rootCanvas;
+                if (best == null || root.sortingOrder < best.sortingOrder) best = root;
+            }
+            return best;
+        }
+
         public static void EnsureCameraAndEventSystem()
         {
             if (Camera.main == null)
@@ -42,6 +57,9 @@ namespace TDTS.UI
                 cam.backgroundColor = SkyTop;
                 cam.orthographic = true;
             }
+
+            if (Object.FindFirstObjectByType<AudioListener>() == null)
+                Camera.main.gameObject.AddComponent<AudioListener>();
 
             if (EventSystem.current == null)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
