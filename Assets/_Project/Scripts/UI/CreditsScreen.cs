@@ -34,8 +34,8 @@ namespace TDTS.UI
             new Member("GAME DEVELOPER", "Jairus Carl Esteban", "esteban"),
             new Member("GAME DESIGNER", "Andrea Marie Barros", "barros"),
             new Member("GAME ARTIST", "Rico Lyndon Cuevas", "cuevas"),
-            new Member("GUILD", "Raissel Hombre Velasco", ""),
-            new Member("DEVLOGS & GUILD", "Klarence Geriz Dalagan Cabrera", "anonymous"), // an anonymous profile picture until there is a photo
+            new Member("GUILD", "Raissel Hombre Velasco", "velasco"),
+            new Member("DEVLOGS & GUILD", "Klarence Geriz Dalagan Cabrera", "cabrera"),
         };
 
         private const string MadeWith =
