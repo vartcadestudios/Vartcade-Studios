@@ -69,28 +69,53 @@ namespace TDTS.UI
         private int backdropChildren = -1;
         private bool uiHidden;
         private RectTransform hideToggle;
-        private TextMeshProUGUI hideLabel;
+        private GameObject eyeSlash;
         private readonly List<GameObject> hiddenByToggle = new List<GameObject>();
 
-        // A small button in the top-left corner: hides every piece of UI so only the living street shows
+        // A small round eye button in the top-left corner: hides every piece of UI so only the living
+        // street shows. The eye gets a slash while the UI is hidden.
         private void BuildHideUiToggle()
         {
-            hideToggle = NewRect("HideUi", canvas, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -112f), new Vector2(214f, -60f));
-            Image plate = hideToggle.gameObject.AddComponent<Image>();
-            Sprite skin = Skin("btn_quit");
-            if (skin != null) ArtKit.Skin(plate, skin);
-            else Rounded(plate, new Color(0f, 0f, 0f, 0.55f), 8);
+            const float size = 46f;
+            hideToggle = NewRect("HideUi", canvas, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -60f - size), new Vector2(64f + size, -60f));
+            Image disc = hideToggle.gameObject.AddComponent<Image>();
+            disc.sprite = CircleSprite();
+            disc.color = new Color(0.1f, 0.06f, 0.04f, 0.78f);
+            var rim = hideToggle.gameObject.AddComponent<Outline>();
+            rim.effectColor = new Color(UITheme.Gold.r, UITheme.Gold.g, UITheme.Gold.b, 0.8f);
+            rim.effectDistance = new Vector2(1.5f, -1.5f);
             var button = hideToggle.gameObject.AddComponent<Button>();
-            button.targetGraphic = plate;
+            button.targetGraphic = disc;
             button.colors = Tints(Color.white);
             button.onClick.AddListener(ToggleUi);
             hideToggle.gameObject.AddComponent<MenuButtonFx>();
-            hideLabel = SundownFonts.UseTitle(NewText("Label", hideToggle, 20, FontStyles.Normal, TextAlignmentOptions.Center,
-                Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-12f, 0f)));
-            hideLabel.characterSpacing = 3f;
-            hideLabel.textWrappingMode = TextWrappingModes.NoWrap;
-            hideLabel.text = "HIDE UI";
-            PaintSignLetters(hideLabel, true);
+
+            // The eye: a cream almond (squashed circle), a dark iris ring and a cream pupil
+            Image Dot(string name, float w, float h, Color color)
+            {
+                var r = NewRect(name, hideToggle, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+                r.sizeDelta = new Vector2(w, h);
+                Image img = r.gameObject.AddComponent<Image>();
+                img.sprite = CircleSprite();
+                img.color = color;
+                img.raycastTarget = false;
+                return img;
+            }
+            Dot("Eye", 30f, 18f, UITheme.Cream);
+            Dot("Iris", 14f, 14f, new Color(0.1f, 0.06f, 0.04f, 1f));
+            Dot("Pupil", 6f, 6f, UITheme.Cream);
+
+            var slash = NewRect("Slash", hideToggle, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            slash.sizeDelta = new Vector2(36f, 4f);
+            slash.localEulerAngles = new Vector3(0f, 0f, -40f);
+            Image bar = slash.gameObject.AddComponent<Image>();
+            bar.color = UITheme.Cream;
+            bar.raycastTarget = false;
+            var barEdge = slash.gameObject.AddComponent<Outline>();
+            barEdge.effectColor = new Color(0.1f, 0.06f, 0.04f, 1f);
+            barEdge.effectDistance = new Vector2(1.5f, -1.5f);
+            eyeSlash = slash.gameObject;
+            eyeSlash.SetActive(false);
         }
 
         private void ToggleUi()
@@ -113,7 +138,7 @@ namespace TDTS.UI
                     if (child != null) child.SetActive(true);
                 hiddenByToggle.Clear();
             }
-            hideLabel.text = uiHidden ? "SHOW UI" : "HIDE UI";
+            eyeSlash.SetActive(uiHidden);
             hideToggle.SetAsLastSibling();
         }
 
