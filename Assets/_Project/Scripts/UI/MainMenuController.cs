@@ -46,7 +46,10 @@ namespace TDTS.UI
             canvas = PlainCanvas(transform);
             art = StreetBackdrop.Available && ArtKit.Has("UI3/btn_play");
             if (art)
+            {
                 StreetBackdrop.Create(canvas);
+                backdropChildren = canvas.childCount; // everything after this is UI the HIDE UI button can hide
+            }
             else
             {
                 MenuBackground background = MenuBackground.Create(canvas);
@@ -57,7 +60,61 @@ namespace TDTS.UI
             RefreshProfile();
             BuildFooter();
             if (art) ArtKit.Full(canvas, "ScreenFrame", ArtKit.Get("UI3/screen_frame")); // wooden frame + slight vignette, on top
+            if (art) BuildHideUiToggle();
             logoStart = Time.unscaledTime;
+        }
+
+        // ---------- Hide UI ----------
+
+        private int backdropChildren = -1;
+        private bool uiHidden;
+        private RectTransform hideToggle;
+        private TextMeshProUGUI hideLabel;
+        private readonly List<GameObject> hiddenByToggle = new List<GameObject>();
+
+        // A small button in the top-left corner: hides every piece of UI so only the living street shows
+        private void BuildHideUiToggle()
+        {
+            hideToggle = NewRect("HideUi", canvas, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(64f, -112f), new Vector2(214f, -60f));
+            Image plate = hideToggle.gameObject.AddComponent<Image>();
+            Sprite skin = Skin("btn_quit");
+            if (skin != null) ArtKit.Skin(plate, skin);
+            else Rounded(plate, new Color(0f, 0f, 0f, 0.55f), 8);
+            var button = hideToggle.gameObject.AddComponent<Button>();
+            button.targetGraphic = plate;
+            button.colors = Tints(Color.white);
+            button.onClick.AddListener(ToggleUi);
+            hideToggle.gameObject.AddComponent<MenuButtonFx>();
+            hideLabel = SundownFonts.UseTitle(NewText("Label", hideToggle, 20, FontStyles.Normal, TextAlignmentOptions.Center,
+                Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-12f, 0f)));
+            hideLabel.characterSpacing = 3f;
+            hideLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            hideLabel.text = "HIDE UI";
+            PaintSignLetters(hideLabel, true);
+        }
+
+        private void ToggleUi()
+        {
+            uiHidden = !uiHidden;
+            if (uiHidden)
+            {
+                hiddenByToggle.Clear();
+                for (int i = Mathf.Max(0, backdropChildren); i < canvas.childCount; i++)
+                {
+                    GameObject child = canvas.GetChild(i).gameObject;
+                    if (child == hideToggle.gameObject || !child.activeSelf) continue;
+                    child.SetActive(false);
+                    hiddenByToggle.Add(child);
+                }
+            }
+            else
+            {
+                foreach (GameObject child in hiddenByToggle)
+                    if (child != null) child.SetActive(true);
+                hiddenByToggle.Clear();
+            }
+            hideLabel.text = uiHidden ? "SHOW UI" : "HIDE UI";
+            hideToggle.SetAsLastSibling();
         }
 
         // Logo drops in with a small bounce, first load only
@@ -402,7 +459,7 @@ namespace TDTS.UI
             shop.gameObject.AddComponent<MenuButtonFx>();
             // The DRESS UP button sits in the open counter window, the middle of the bottom row (shop_open: x 187-428,
             // y 236-335 of 620 x 380)
-            var counter = NewRect("DressUp", shop, new Vector2(184f / 620f, 50f / 380f), new Vector2(431f / 620f, 140f / 380f), Vector2.zero, Vector2.zero);
+            var counter = NewRect("DressUp", shop, new Vector2(184f / 620f, 50f / 380f), new Vector2(431f / 620f, 104f / 380f), Vector2.zero, Vector2.zero);
             Chunky(counter, "DRESS UP", UITheme.Brick, UITheme.Cream, 26, OnShopPressed, sprite: Skin("btn_small"));
             Tag(shop, "Sign", "TINDAHAN", new Vector2(0.5f, 1f), new Vector2(-90f, -2f), new Vector2(90f, 40f), UITheme.Cream, UITheme.Charcoal, 28, -2f);
             Tag(shop, "Open", "OPEN", new Vector2(1f, 1f), new Vector2(-70f, -96f), new Vector2(16f, -56f), new Color32(0x3E, 0x7A, 0x34, 255), UITheme.Cream, 26, 12f);
@@ -410,19 +467,15 @@ namespace TDTS.UI
             // hung off the stall's left side, so it covers none of the goods
             Tag(shop, "Cans", $"{Wardrobe.Cans}<size=50%> CANS</size>", new Vector2(0f, 0f), new Vector2(-100f, 146f), new Vector2(24f, 196f), UITheme.Gold, UITheme.Charcoal, 26, -6f);
             // Design feedback (Nov 26): the caption sits on the red awning (the stall's roof)
-            // A dark strip behind it keeps it readable over the busy awning stripes
-            var strip = NewRect("NoteStrip", shop, new Vector2(0.08f, 0.79f), new Vector2(0.92f, 0.94f), Vector2.zero, Vector2.zero);
-            Rounded(strip.gameObject.AddComponent<Image>(), new Color(0.11f, 0.06f, 0.04f, 0.88f), 10).raycastTarget = false;
-            var stripEdge = strip.gameObject.AddComponent<Outline>();
-            stripEdge.effectColor = new Color(UITheme.Gold.r, UITheme.Gold.g, UITheme.Gold.b, 0.7f);
-            stripEdge.effectDistance = new Vector2(1.5f, -1.5f);
-            var note = NewText("Note", strip, 18, FontStyles.Bold, TextAlignmentOptions.Center,
-                Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
-            note.text = "DRESS UP  <color=#F5A63C>·</color>  bring cans home from every game";
+            // Inside the stall: in the open counter window, under the bunting and above the DRESS UP button,
+            // on the dark wood so it reads cleanly and leaves the roof clear
+            var note = NewText("Note", shop, 15, FontStyles.Bold, TextAlignmentOptions.Center,
+                new Vector2(190f / 620f, 106f / 380f), new Vector2(425f / 620f, 133f / 380f), Vector2.zero, Vector2.zero);
+            note.text = "Bring cans home from every game";
             note.color = UITheme.Cream;
             note.enableAutoSizing = true;
-            note.fontSizeMin = 12f;
-            note.fontSizeMax = 18f;
+            note.fontSizeMin = 10f;
+            note.fontSizeMax = 15f;
             note.textWrappingMode = TextWrappingModes.NoWrap;
             note.raycastTarget = false;
         }
