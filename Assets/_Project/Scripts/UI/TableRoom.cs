@@ -155,6 +155,7 @@ namespace TDTS.UI
             Canvas canvas = TDTS.UI.SundownArt.MainCanvas();
             if (canvas == null) { enabled = false; return; }
             Transform root = canvas.rootCanvas.transform;
+            AndroidCanvasFit.Apply(root.GetComponent<CanvasScaler>());
             BuildRoom(root);
             // The painted room has its own props drawn in; the code room gets the clickable ones
             if (ArtRoom) gameObject.AddComponent<RoomProps>().BuildArt(board); // hot spots over the painted props

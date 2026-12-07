@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
@@ -18,7 +19,7 @@ namespace TDTS.Networking
     /// forwarding). Each player shares their name, their chosen look and whether they're ready.
     /// Lives across scenes; created on demand by the Lobby.
     /// </summary>
-    public class SessionManager : MonoBehaviour
+    public partial class SessionManager : MonoBehaviour
     {
         public static SessionManager Instance { get; private set; }
 
@@ -28,6 +29,7 @@ namespace TDTS.Networking
         private const string LookKey = "look";   // which of the six characters (PlayerLook)
         private const string ReadyKey = "ready"; // "1" once the player presses READY
         private const string WearKey = "wear";   // what they wear from the shop (Wardrobe.Look, "outfit;acc+acc;frame;mat")
+        private const string VersionKey = "tdtsProtocol";
         public const string TablePrefix = "Bunker ni ";
         private const string PlayerNamePref = "TDTS.PlayerName";
 
@@ -35,12 +37,13 @@ namespace TDTS.Networking
 
         private ISession session;
         private Task signIn;
+        private readonly SemaphoreSlim playerWrites = new SemaphoreSlim(1);
 
         public ISession Session => session;
-        public bool InSession => session != null;
-        public bool IsHost => session != null && session.IsHost;
-        public string JoinCode => session?.Code ?? "";
-        public string LocalPlayerId => session?.CurrentPlayer?.Id;
+        public bool InSession => session != null || InLanSession;
+        public bool IsHost => InLanSession ? network.IsHost : session != null && session.IsHost;
+        public string JoinCode => InLanSession ? lanAddress : session?.Code ?? "";
+        public string LocalPlayerId => InLanSession ? LanPlayerId(network.LocalClientId) : session?.CurrentPlayer?.Id;
         /// <summary>"Bunker ni (host)". Every table is named after its host.</summary>
         public string TableName => session?.Name ?? "";
         public bool IsPublic => session != null && !session.IsPrivate;
@@ -71,11 +74,21 @@ namespace TDTS.Networking
             Instance = this;
             DontDestroyOnLoad(gameObject);
             EnsureNetworkManager();
+            ConfigureNetwork();
         }
 
         private void OnDestroy()
         {
-            if (Instance == this) Instance = null;
+            if (Instance != this) return;
+            CloseLan();
+            Detach();
+            if (network != null)
+            {
+                network.ConnectionApprovalCallback = null;
+                network.OnClientConnectedCallback -= HandleConnected;
+                network.OnClientDisconnectCallback -= HandleDisconnected;
+            }
+            Instance = null;
         }
 
         public static string SavedPlayerName
@@ -99,7 +112,6 @@ namespace TDTS.Networking
                 {
                     NetworkTransport = transport,
                     EnableSceneManagement = true,
-                    ConnectionApproval = false,
                 };
             }
             NetworkGameBridge.RegisterPrefab(NetworkManager.Singleton);
@@ -182,7 +194,7 @@ namespace TDTS.Networking
 
         private static bool IsRegionProblem(Exception e) => (e.Message ?? "").ToLowerInvariant().Contains("region");
 
-        private static SessionOptions TableOptions(string playerName, bool isPublic, string region = PreferredRelayRegion)
+        private SessionOptions TableOptions(string playerName, bool isPublic, string region = PreferredRelayRegion)
         {
             return new SessionOptions
             {
@@ -190,7 +202,12 @@ namespace TDTS.Networking
                 MaxPlayers = MaxPlayers,
                 IsPrivate = !isPublic,
                 PlayerProperties = MyProperties(playerName),
-            }.WithRelayNetwork(new RelayNetworkOptions(region));
+                SessionProperties = new Dictionary<string, SessionProperty>
+                {
+                    { VersionKey, new SessionProperty(ProtocolVersion.ToString(), VisibilityPropertyOptions.Public, PropertyIndex.String1) },
+                },
+            }.WithRelayNetwork(new RelayNetworkOptions(region))
+                .WithNetworkOptions(new NetworkOptions { RelayProtocol = RelayProtocol.DTLS });
         }
 
         // ---------- Public tables ----------
@@ -209,7 +226,8 @@ namespace TDTS.Networking
             try
             {
                 await SignInAsync();
-                QuerySessionsResults results = await MultiplayerService.Instance.QuerySessionsAsync(new QuerySessionsOptions { Count = 30 });
+                QuerySessionsResults results = await MultiplayerService.Instance.QuerySessionsAsync(
+                    new QuerySessionsOptions { Count = 30, FilterOptions = CompatibleTables() });
                 foreach (ISessionInfo info in results.Sessions)
                 {
                     if (info.IsLocked || info.HasPassword || info.AvailableSlots <= 0) continue;
@@ -236,7 +254,7 @@ namespace TDTS.Networking
         {
             return await Run("Joining the table...", async () =>
             {
-                var options = new JoinSessionOptions { PlayerProperties = MyProperties(playerName) };
+                var options = JoinOptions(playerName);
                 Attach(await MultiplayerService.Instance.JoinSessionByIdAsync(sessionId, options));
                 Status("You're in. Press READY when you're set.");
             }, playerName);
@@ -247,7 +265,10 @@ namespace TDTS.Networking
         {
             return await Run("Finding a table...", async () =>
             {
-                var quick = new QuickJoinOptions { Timeout = TimeSpan.FromSeconds(6), CreateSession = true };
+                var quick = new QuickJoinOptions
+                {
+                    Timeout = TimeSpan.FromSeconds(6), CreateSession = true, Filters = CompatibleTables()
+                };
                 Attach(await WithRetry(region => MultiplayerService.Instance.MatchmakeSessionAsync(quick, TableOptions(playerName, true, region))));
                 Status(IsHost
                     ? "No open tables, so you opened a public one. Players can join from the list."
@@ -266,7 +287,7 @@ namespace TDTS.Networking
 
             return await Run($"Joining {code}...", async () =>
             {
-                var options = new JoinSessionOptions { PlayerProperties = MyProperties(playerName) };
+                var options = JoinOptions(playerName);
                 Attach(await MultiplayerService.Instance.JoinSessionByCodeAsync(code, options));
                 Status("You're in. Press READY when you're set.");
             }, playerName);
@@ -277,7 +298,7 @@ namespace TDTS.Networking
         {
             return await Run($"Joining {table.name}...", async () =>
             {
-                var options = new JoinSessionOptions { PlayerProperties = MyProperties(playerName) };
+                var options = JoinOptions(playerName);
                 Attach(await MultiplayerService.Instance.JoinSessionByIdAsync(table.id, options));
                 Status("You're in. Press READY when you're set.");
             }, playerName);
@@ -306,10 +327,11 @@ namespace TDTS.Networking
             try
             {
                 await SignInAsync();
-                QuerySessionsResults results = await MultiplayerService.Instance.QuerySessionsAsync(new QuerySessionsOptions { Count = 40 });
+                QuerySessionsResults results = await MultiplayerService.Instance.QuerySessionsAsync(
+                    new QuerySessionsOptions { Count = 40, FilterOptions = CompatibleTables() });
                 foreach (ISessionInfo info in results.Sessions)
                 {
-                    if (info == null || info.IsLocked || info.AvailableSlots <= 0) continue;
+                    if (info == null || info.IsLocked || info.HasPassword || info.AvailableSlots <= 0) continue;
                     string name = string.IsNullOrWhiteSpace(info.Name) ? "Bunker" : info.Name.Trim();
                     tables.Add(new TableInfo
                     {
@@ -345,11 +367,26 @@ namespace TDTS.Networking
 
         private async Task SaveMine(string key, string value)
         {
-            if (session?.CurrentPlayer == null) return;
+            if (InLanSession)
+            {
+                if (leaving == null && !starting && !MatchInProgress) SaveLanPlayer(key, value);
+                return;
+            }
+            ISession room = session;
+            if (room?.CurrentPlayer == null || leaving != null) return;
+            await playerWrites.WaitAsync();
             try
             {
-                session.CurrentPlayer.SetProperty(key, new PlayerProperty(value, VisibilityPropertyOptions.Member));
-                await session.SaveCurrentPlayerDataAsync();
+                if (room != session || leaving != null || room.IsLocked) return;
+                var previous = room.CurrentPlayer.Properties.TryGetValue(key, out var property) ? property : null;
+                room.CurrentPlayer.SetProperty(key, new PlayerProperty(value, VisibilityPropertyOptions.Member));
+                try { await room.SaveCurrentPlayerDataAsync(); }
+                catch
+                {
+                    room.CurrentPlayer.SetProperty(key, previous);
+                    OnSessionChanged?.Invoke();
+                    throw;
+                }
                 OnSessionChanged?.Invoke();
             }
             catch (Exception e)
@@ -357,62 +394,154 @@ namespace TDTS.Networking
                 Debug.LogWarning($"[Session] Couldn't save {key}: {e.Message}");
                 Status("Couldn't reach the table. Try again.");
             }
+            finally { playerWrites.Release(); }
         }
 
         /// <summary>True when every guest has pressed READY (the host starts the game, so counts as ready).</summary>
-        public bool EveryoneReady => GetSeats().TrueForAll(s => s.isHost || s.ready);
+        public bool EveryoneReady => IsHost && network.IsHost &&
+            GetSeats().TrueForAll(s => s.isHost || (s.ready && TryGetApprovedClient(s.playerId, out _)));
+        internal bool CanStartGame => !starting && leaving == null && !MatchInProgress && EveryoneReady;
 
-        public async Task LeaveAsync()
+        public Task LeaveAsync() => leaving ??= LeaveOnceAsync();
+
+        private async Task LeaveOnceAsync()
         {
-            ISession leaving = session;
-            Detach();
-            if (leaving != null)
+            await Task.Yield();
+            if (lanNetwork != null)
             {
-                try { await leaving.LeaveAsync(); }
-                catch (Exception e) { Debug.LogWarning($"[Session] Leave failed: {e.Message}"); }
+                CloseLan();
+                this.leaving = null;
+                Status("Left the table.");
+                return;
             }
-            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
-                NetworkManager.Singleton.Shutdown();
-            Status("Left the table.");
+            ISession leaving = session;
+            if (network != null && network.SceneManager != null)
+                network.SceneManager.OnLoadEventCompleted -= HandleLoadEventCompleted;
+            Detach();
+            try
+            {
+                if (leaving != null)
+                {
+                    var leave = leaving.IsHost ? leaving.AsHost().DeleteAsync() : leaving.LeaveAsync();
+                    // Don't strand the menu when the device has no network.
+                    if (await Task.WhenAny(leave, Task.Delay(4000)) == leave) await leave;
+                    else lateLeave = ObserveLateLeaveAsync(leave);
+                }
+            }
+            catch (Exception e) { Debug.LogWarning($"[Session] Leave failed ({e.GetType().Name})."); }
+            finally
+            {
+                if (network != null && network.IsListening) network.Shutdown();
+                connections.Clear();
+                matchSeats = null;
+                localProofDigest = originalHost = null;
+                admissionPayload = null;
+                if (network != null) network.NetworkConfig.ConnectionData = Array.Empty<byte>();
+                EveryoneLoadedGame = false;
+                this.leaving = null;
+                Status("Left the table.");
+            }
+        }
+
+        private static async Task ObserveLateLeaveAsync(Task leave)
+        {
+            try { await leave; }
+            catch (Exception e) { Debug.LogWarning($"[Session] Late leave failed ({e.GetType().Name})."); }
         }
 
         /// <summary>Host only: lock the table and move every device to the Game scene together.</summary>
         public async void StartGame()
         {
-            if (!IsHost) return;
+            if (!IsHost || starting || leaving != null || MatchInProgress) return;
             if (!EveryoneReady)
             {
                 Status("Wait until everyone is ready.");
                 return;
             }
 
+            if (InLanSession)
+            {
+                try { LoadMatch(); }
+                catch (InvalidOperationException e)
+                {
+                    matchSeats = null;
+                    if (network.SceneManager != null) network.SceneManager.OnLoadEventCompleted -= HandleLoadEventCompleted;
+                    Status(e.Message);
+                }
+                OnSessionChanged?.Invoke();
+                return;
+            }
+
+            ISession room = session;
+            starting = true;
+            OnSessionChanged?.Invoke();
+            IHostSession host = room.AsHost();
             try
             {
-                IHostSession host = session.AsHost();
+                Status("Starting the match…");
                 host.IsLocked = true;
                 await host.SavePropertiesAsync();
+                if (room != session || leaving != null) return;
+                await room.RefreshAsync();
+                if (room != session || leaving != null) return;
+                if (!EveryoneReady) throw new InvalidOperationException("A player is still connecting or is no longer ready.");
+
+                LoadMatch();
             }
             catch (Exception e)
             {
-                Debug.LogWarning($"[Session] Could not lock the table: {e.Message}");
+                matchSeats = null;
+                if (network?.SceneManager != null) network.SceneManager.OnLoadEventCompleted -= HandleLoadEventCompleted;
+                if (room == session && leaving == null && IsHost)
+                {
+                    try
+                    {
+                        host.IsLocked = false;
+                        await host.SavePropertiesAsync();
+                    }
+                    catch (Exception restoreError)
+                    {
+                        Debug.LogWarning($"[Session] Unlock failed ({restoreError.GetType().Name}).");
+                        _ = ReturnToLobbyAsync("The table could not be unlocked. Open a new table to try again.");
+                        return;
+                    }
+                    Debug.LogWarning($"[Session] Start failed ({e.GetType().Name}).");
+                    Status("Couldn't start. Check that all players are connected and ready, then try again.");
+                }
             }
+            finally
+            {
+                starting = false;
+                OnSessionChanged?.Invoke();
+            }
+        }
 
+        private void LoadMatch()
+        {
+            matchSeats = GetSeats();
             EveryoneLoadedGame = false;
-            NetworkManager.Singleton.SceneManager.OnLoadEventCompleted -= HandleLoadEventCompleted;
-            NetworkManager.Singleton.SceneManager.OnLoadEventCompleted += HandleLoadEventCompleted;
-            NetworkManager.Singleton.SceneManager.LoadScene(gameSceneName, LoadSceneMode.Single);
+            network.SceneManager.OnLoadEventCompleted += HandleLoadEventCompleted;
+            if (network.SceneManager.LoadScene(gameSceneName, LoadSceneMode.Single) != SceneEventProgressStatus.Started)
+                throw new InvalidOperationException("Unity could not load the game scene.");
         }
 
         private void HandleLoadEventCompleted(string sceneName, LoadSceneMode mode, List<ulong> loaded, List<ulong> timedOut)
         {
-            if (sceneName != gameSceneName) return;
-            if (timedOut.Count > 0) Debug.LogWarning($"[Session] {timedOut.Count} player(s) took too long to load the game.");
+            if (sceneName != gameSceneName || !MatchInProgress || leaving != null) return;
+            network.SceneManager.OnLoadEventCompleted -= HandleLoadEventCompleted;
+            if (timedOut.Count > 0 || matchSeats.Exists(s => !s.isHost &&
+                (!TryGetApprovedClient(s.playerId, out ulong client) || !loaded.Contains(client))))
+            {
+                _ = ReturnToLobbyAsync("A player couldn't load the match. Open a new table to try again.");
+                return;
+            }
             EveryoneLoadedGame = true;
             OnEveryoneLoadedGame?.Invoke();
         }
 
         // ---------- Players ----------
 
+        [Serializable]
         public struct SeatInfo
         {
             public string playerId;
@@ -428,24 +557,34 @@ namespace TDTS.Networking
         public List<SeatInfo> GetSeats()
         {
             var seats = new List<SeatInfo>();
+            if (InLanSession)
+            {
+                foreach (SeatInfo player in lanRoster.players)
+                {
+                    SeatInfo seat = player;
+                    seat.isYou = seat.playerId == LocalPlayerId;
+                    seat.name = UniqueSeatName(seat.name, seats);
+                    seats.Add(seat);
+                }
+                return seats;
+            }
             if (session == null) return seats;
 
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (IReadOnlyPlayer player in session.Players)
             {
+                if (string.IsNullOrEmpty(player.Id) || !seen.Add(player.Id)) continue;
                 string name = player.Properties != null && player.Properties.TryGetValue(NameKey, out PlayerProperty p)
                     ? p.Value
                     : "";
                 if (string.IsNullOrWhiteSpace(name)) name = $"Player {seats.Count + 1}";
-                name = name.Trim();
+                name = CleanName(name);
 
                 // Two people both called "Player" can't tell their turns apart: number the repeats
-                string unique = name;
-                for (int n = 2; seats.Exists(s => s.name == unique); n++) unique = $"{name} {n}";
-
                 seats.Add(new SeatInfo
                 {
                     playerId = player.Id,
-                    name = unique,
+                    name = UniqueSeatName(name, seats),
                     isHost = player.Id == session.Host,
                     isYou = player.Id == LocalPlayerId,
                     ready = Prop(player, ReadyKey) == "1",
@@ -456,20 +595,30 @@ namespace TDTS.Networking
             return seats;
         }
 
+        private static string UniqueSeatName(string name, List<SeatInfo> seats)
+        {
+            string unique = name;
+            for (int n = 2; seats.Exists(s => s.name == unique); n++) unique = $"{name} {n}";
+            return unique;
+        }
+
         // ---------- Helpers ----------
 
         private async Task<bool> Run(string startMessage, Func<Task> work, string playerName)
         {
-            if (session != null)
+            if (session != null || lanNetwork != null || opening || leaving != null || recovering || (lateLeave != null && !lateLeave.IsCompleted) ||
+                network.IsListening || network.ShutdownInProgress)
             {
                 Status("You are already at a table. Leave it first.");
                 return false;
             }
 
-            SavedPlayerName = playerName;
+            opening = true;
+            SavedPlayerName = CleanName(playerName);
             try
             {
                 await SignInAsync();
+                BeginAdmission();
                 Status(startMessage);
                 await work();
                 return true;
@@ -477,15 +626,18 @@ namespace TDTS.Networking
             catch (Exception e)
             {
                 if (signIn != null && signIn.IsFaulted) signIn = null; // let a failed sign-in retry
-                Debug.LogException(e);
-                Status(Explain(e));
+                string failure = e is SessionException sessionError ? sessionError.Error.ToString() : e.GetType().Name;
+                Debug.LogWarning($"[Session] Table request failed ({failure}).");
+                Status(openingDisconnectReason ?? Explain(e));
                 return false;
             }
+            finally { opening = false; }
         }
 
         private static string CleanName(string playerName)
         {
-            string name = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName.Trim();
+            string name = (playerName ?? "").Replace("<", "").Replace(">", "").Replace("\n", " ").Replace("\r", " ").Trim();
+            if (name.Length == 0) name = "Player";
             return name.Length > 16 ? name.Substring(0, 16) : name;
         }
 
@@ -493,7 +645,16 @@ namespace TDTS.Networking
             => player.Properties != null && player.Properties.TryGetValue(key, out PlayerProperty p) ? p.Value : "";
 
         /// <summary>What everyone at the table can see about you: name, chosen look, not ready yet.</summary>
-        private static Dictionary<string, PlayerProperty> MyProperties(string playerName)
+        private JoinSessionOptions JoinOptions(string playerName) =>
+            new JoinSessionOptions { PlayerProperties = MyProperties(playerName) }
+                .WithNetworkOptions(new NetworkOptions { RelayProtocol = RelayProtocol.DTLS });
+
+        private static List<FilterOption> CompatibleTables() => new List<FilterOption>
+        {
+            new FilterOption(FilterField.StringIndex1, ProtocolVersion.ToString(), FilterOperation.Equal)
+        };
+
+        private Dictionary<string, PlayerProperty> MyProperties(string playerName)
         {
             return new Dictionary<string, PlayerProperty>
             {
@@ -501,15 +662,18 @@ namespace TDTS.Networking
                 { LookKey, new PlayerProperty(TDTS.UI.PlayerLook.Saved.ToString(), VisibilityPropertyOptions.Member) },
                 { ReadyKey, new PlayerProperty("0", VisibilityPropertyOptions.Member) },
                 { WearKey, new PlayerProperty(TDTS.UI.Wardrobe.Current.ToString(), VisibilityPropertyOptions.Member) },
+                { AdmissionKey, new PlayerProperty(localProofDigest, VisibilityPropertyOptions.Member) },
             };
         }
 
         private void Attach(ISession joined)
         {
             session = joined;
+            originalHost = joined.Host;
             session.Changed += HandleChanged;
             session.PlayerJoined += HandlePlayerEvent;
-            session.PlayerHasLeft += HandlePlayerEvent;
+            session.PlayerHasLeft += HandlePlayerLeft;
+            session.SessionHostChanged += HandleHostChanged;
             session.RemovedFromSession += HandleRemoved;
             session.Deleted += HandleRemoved;
             OnSessionChanged?.Invoke();
@@ -520,7 +684,8 @@ namespace TDTS.Networking
             if (session == null) return;
             session.Changed -= HandleChanged;
             session.PlayerJoined -= HandlePlayerEvent;
-            session.PlayerHasLeft -= HandlePlayerEvent;
+            session.PlayerHasLeft -= HandlePlayerLeft;
+            session.SessionHostChanged -= HandleHostChanged;
             session.RemovedFromSession -= HandleRemoved;
             session.Deleted -= HandleRemoved;
             session = null;
@@ -529,16 +694,34 @@ namespace TDTS.Networking
 
         private void HandleChanged() => OnSessionChanged?.Invoke();
         private void HandlePlayerEvent(string playerId) => OnSessionChanged?.Invoke();
+        private void HandlePlayerLeft(string playerId)
+        {
+            if (IsHost)
+            {
+                if (connections.TryGetClient(playerId, out ulong client))
+                {
+                    connections.Disconnect(client, null);
+                    if (network.ConnectedClients.ContainsKey(client)) network.DisconnectClient(client);
+                }
+                connections.EndReservation(playerId);
+            }
+            OnSessionChanged?.Invoke();
+        }
 
         private void HandleRemoved()
         {
-            Detach();
-            Status("The table was closed.");
+            if (leaving == null) _ = ReturnToLobbyAsync("The table was closed.");
+        }
+
+        private void HandleHostChanged(string hostId)
+        {
+            if (hostId != originalHost && leaving == null)
+                _ = ReturnToLobbyAsync("The original host left. Open a new table to play again.");
         }
 
         private void Status(string message)
         {
-            Debug.Log($"[Session] {message}");
+            LastStatus = message;
             OnStatus?.Invoke(message);
         }
 
@@ -555,7 +738,7 @@ namespace TDTS.Networking
                 return "That game has already started.";
             if (IsTimeout(e))
                 return "Unity's servers didn't answer in time. Check your internet (a school or office network, VPN or firewall can block it) and try again.";
-            return $"Couldn't connect: {text}";
+            return "Couldn't connect. Check the connection and make sure both devices use the same game version.";
         }
     }
 }

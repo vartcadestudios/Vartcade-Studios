@@ -367,8 +367,12 @@ namespace TDTS.UI
             BuildTableInfo($"{tableSize} PLAYERS · {TDTS.Managers.GameManager.BunkerSeatsFor(tableSize)} BUNKER SEATS");
 
             int bots = Mathf.Max(0, SessionManager.MinPlayers - seats.Count);
-            readyText.text = $"{seats.Count} of {seats.Count} ready" + (bots > 0 ? $"\n{bots} bot{(bots == 1 ? "" : "s")} will fill the empty seats" : "\nNeed at least 4 players");
+            int readyCount = seats.FindAll(s => s.isHost || (s.ready &&
+                (!sessions.IsHost || sessions.TryGetApprovedClient(s.playerId, out _)))).Count;
+            readyText.text = $"{readyCount} of {seats.Count} ready" +
+                (bots > 0 ? $"\n{bots} bot{(bots == 1 ? "" : "s")} will fill the empty seats" : "");
             startButton.gameObject.SetActive(sessions.IsHost);
+            startButton.interactable = sessions.CanStartGame;
             waitingForHost.SetActive(!sessions.IsHost);
 
             var key = new System.Text.StringBuilder();

@@ -224,7 +224,13 @@ namespace TDTS.UI
             logo.anchoredPosition = new Vector2(0f, Mathf.LerpUnclamped(160f, 0f, bounce));
         }
 
-        public void OnPlayOnlinePressed() => SceneManager.LoadScene(lobbySceneName);
+        public void OnPlayOnlinePressed() => OpenLobby(false);
+
+        private void OpenLobby(bool lan)
+        {
+            LobbyV3.OpenInLanMode = lan;
+            SceneManager.LoadScene(lobbySceneName);
+        }
 
         public void OnPlayBotsPressed() => SceneManager.LoadScene(gameSceneName);
 
@@ -289,6 +295,8 @@ namespace TDTS.UI
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
+            if (AndroidCanvasFit.Apply(scaler))
+                return Board.Create(go.transform, UITheme.Charcoal, "MenuBoard");
             return go.transform;
         }
 
@@ -333,7 +341,11 @@ namespace TDTS.UI
 
             // v3: paper buttons with a bevel, brass rivets and a cut edge (UI3/btn_*); the art is taller than the flat buttons
             // Design feedback (Nov 26): every button is the wooden plate (btn_small, 9-sliced)
-            Chunky(Slot(art ? 116f : 92f), "PLAY ONLINE", UITheme.Brick, UITheme.Cream, 46, OnPlayOnlinePressed, sprite: Skin("btn_small"));
+            RectTransform multiplayer = Slot(art ? 116f : 92f);
+            RectTransform online = NewRect("Online", multiplayer, Vector2.zero, new Vector2(0.58f, 1f), Vector2.zero, new Vector2(-8f, 0f));
+            RectTransform lan = NewRect("LAN", multiplayer, new Vector2(0.58f, 0f), Vector2.one, new Vector2(8f, 0f), Vector2.zero);
+            Chunky(online, "PLAY ONLINE", UITheme.Brick, UITheme.Cream, 32, OnPlayOnlinePressed, sprite: Skin("btn_small"));
+            Chunky(lan, "PLAY LAN", UITheme.Brick, UITheme.Cream, 32, () => OpenLobby(true), sprite: Skin("btn_small"));
             Chunky(Slot(art ? 104f : 80f), "PLAY VS BOTS", UITheme.Cream, UITheme.Cream, 38, OnPlayBotsPressed, sprite: Skin("btn_small"));
             Button tutorial = Chunky(Slot(art ? 104f : 80f), "TUTORIAL", UITheme.Gold, UITheme.Cream, 38, OnTutorialPressed, sprite: Skin("btn_small"));
 

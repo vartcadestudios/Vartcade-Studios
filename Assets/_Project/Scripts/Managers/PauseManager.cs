@@ -50,7 +50,8 @@ namespace TDTS.Managers
         public void TogglePause()
         {
             IsPaused = !IsPaused;
-            if (!NetworkGameBridge.IsOnline) Time.timeScale = IsPaused ? 0f : 1f;
+            if (!NetworkGameBridge.IsOnline && !(GameView.Current is ClientGameView))
+                Time.timeScale = IsPaused ? 0f : 1f;
 
             if (IsPaused) menu = BuildMenu();
             else
@@ -63,11 +64,12 @@ namespace TDTS.Managers
 
         public void OnResumePressed() => TogglePause();
 
-        public void OnQuitToMenuPressed()
+        public async void OnQuitToMenuPressed()
         {
             Time.timeScale = 1f; // always restore before leaving the scene
-            if (NetworkGameBridge.IsOnline && SessionManager.Instance != null) _ = SessionManager.Instance.LeaveAsync();
-            SceneManager.LoadScene(mainMenuSceneName);
+            if (SessionManager.Instance != null && SessionManager.Instance.InSession)
+                await SessionManager.Instance.LeaveAsync();
+            if (this != null) SceneManager.LoadScene(mainMenuSceneName);
         }
 
         private void CloseSubScreen()

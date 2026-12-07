@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Netcode;
 using TDTS.Data;
 using TDTS.Managers;
 
@@ -24,8 +25,8 @@ namespace TDTS.Networking
         private PlayerData localPlayer;
         private PlayerData selectedTarget;
         private int selectedCardIndex = -1;
-        private float tradeEndsAt;
-        private string handSignature = "";
+        private double nextSnapshotRequest;
+        private bool connectionReady;
 
         public event Action<GameState, GameState> OnStateChanged;
         public event Action OnHandsChanged;
@@ -49,14 +50,32 @@ namespace TDTS.Networking
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (ReferenceEquals(GameView.Current, this)) GameView.Current = null;
         }
 
-        public void Attach(NetworkGameBridge b) => bridge = b;
+        public void Attach(NetworkGameBridge b)
+        {
+            bridge = b;
+            connectionReady = false;
+            nextSnapshotRequest = Time.unscaledTimeAsDouble + 0.5;
+        }
 
         public void Detach(NetworkGameBridge b)
         {
-            if (bridge == b) bridge = null;
+            if (bridge != b) return;
+            bridge = null;
+            connectionReady = false;
         }
+
+        private void Update()
+        {
+            if (connectionReady || bridge == null || !bridge.IsSpawned ||
+                Time.unscaledTimeAsDouble < nextSnapshotRequest) return;
+            nextSnapshotRequest = Time.unscaledTimeAsDouble + 1;
+            bridge.RequestSnapshotRpc();
+        }
+
+        internal void ShowConnectionStatus(string message) => Say(message);
 
         // ---------- State ----------
 
@@ -107,7 +126,15 @@ namespace TDTS.Networking
         public CardData OfferedCard { get; private set; }
         public bool HasPendingTrade => hasSnapshot && snap.tradeFrom >= 0;
         public PlayerData TradeTo => HasPendingTrade ? Seat(snap.tradeTo) : null;
-        public float TradeSecondsLeft => HasPendingTrade ? Mathf.Max(0f, tradeEndsAt - Time.time) : 0f;
+        public float TradeSecondsLeft => SecondsLeft(snap.tradeDeadline);
+        internal float NightPauseSecondsLeft => SecondsLeft(snap.nightDeadline);
+        private float SecondsLeft(double deadline)
+        {
+            var manager = NetworkManager.Singleton;
+            return connectionReady && deadline >= 0 && manager != null
+                ? Mathf.Max(0f, (float)(deadline - manager.ServerTime.Time))
+                : 0f;
+        }
         public int TradeWantedIndex => HasPendingTrade ? snap.tradeWanted : -1;
 
         public PlayerData SelectedTarget => selectedTarget;
@@ -120,14 +147,17 @@ namespace TDTS.Networking
 
         public void Apply(SeatSnapshot next)
         {
+            if (next.names == null || next.yourSeat < 0 || next.yourSeat >= next.names.Length ||
+                (connectionReady && next.revision < snap.revision)) return;
             GameState previousState = CurrentState;
             int previousTurn = snap.turnNumber;
             int previousRondo = hasSnapshot ? snap.rondo : -1;
             int previousDay = snap.day;
-            bool hadTrade = HasPendingTrade;
+            var previousHand = snap.hand;
 
             snap = next;
             hasSnapshot = true;
+            connectionReady = true;
 
             // Keep the same PlayerData per seat so a picked target stays picked between snapshots
             int count = next.names?.Length ?? 0;
@@ -143,7 +173,8 @@ namespace TDTS.Networking
 
             phaseTurnOrder.Clear();
             if (next.phaseTurnOrder != null)
-                foreach (int index in next.phaseTurnOrder) phaseTurnOrder.Add(players[index]);
+                foreach (int index in next.phaseTurnOrder)
+                    if (Seat(index) is PlayerData player) phaseTurnOrder.Add(player);
             OfferedCard = HasPendingTrade ? next.offeredCard.ToCard() : null;
             localPlayer = Seat(next.yourSeat);
             if (localPlayer != null && next.hand != null)
@@ -163,13 +194,11 @@ namespace TDTS.Networking
             playLog.Clear();
             if (next.log != null) playLog.AddRange(next.log);
 
-            if (HasPendingTrade && !hadTrade) tradeEndsAt = Time.time + next.tradeSecondsLeft;
-
             // The host clears picks when hands move or a new turn starts; do the same here
-            string signature = HandSignature();
-            bool handMoved = signature != handSignature;
-            handSignature = signature;
-            if (handMoved) selectedCardIndex = -1;
+            if (selectedCardIndex >= 0 && (previousHand == null || next.hand == null ||
+                selectedCardIndex >= previousHand.Length || selectedCardIndex >= next.hand.Length ||
+                previousHand[selectedCardIndex].selectionId != next.hand[selectedCardIndex].selectionId))
+                selectedCardIndex = -1;
             if (next.turnNumber != previousTurn || next.state != previousState)
             {
                 selectedTarget = null;
@@ -188,14 +217,6 @@ namespace TDTS.Networking
             if (next.peekIndex >= 0) OnLocalPeek?.Invoke(next.peekIndex);
         }
 
-        private string HandSignature()
-        {
-            if (localPlayer == null) return "";
-            var parts = new List<string>();
-            foreach (CardData c in localPlayer.hand) parts.Add(c.FrontName);
-            return string.Join("|", parts);
-        }
-
         // ---------- Requests to the host ----------
 
         private void Say(string line)
@@ -204,56 +225,57 @@ namespace TDTS.Networking
             OnPlayLogChanged?.Invoke();
         }
 
-        private bool Ready()
+        private void Send(NetworkGameBridge.Move move, int hand = -1, int target = -1, int targetCard = -1)
         {
-            if (bridge != null && bridge.IsSpawned) return true;
-            Say("Not connected to the host.");
-            return false;
+            if (connectionReady && bridge != null && bridge.IsSpawned)
+                bridge.MoveRpc(move, snap.revision, hand, target, targetCard);
+            else
+                Say("Waiting for the host.");
         }
 
         public void DrawForLocalPlayer()
         {
-            if (Ready()) bridge.DrawRpc();
+            Send(NetworkGameBridge.Move.Draw);
         }
 
         public void TradeSelectedForLocalPlayer(int wantedIndex)
         {
-            if (Ready()) bridge.OfferTradeRpc(selectedCardIndex, SeatOf(selectedTarget), wantedIndex);
+            Send(NetworkGameBridge.Move.OfferTrade, selectedCardIndex, SeatOf(selectedTarget), wantedIndex);
         }
 
         public void PlaySelectedForLocalPlayer()
         {
-            if (Ready()) bridge.PlayCardRpc(selectedCardIndex, SeatOf(selectedTarget));
+            Send(NetworkGameBridge.Move.PlayCard, selectedCardIndex, SeatOf(selectedTarget));
         }
 
         public void StealForLocalPlayer(int victimCardIndex)
         {
-            if (Ready()) bridge.StealRpc(SeatOf(selectedTarget), victimCardIndex);
+            Send(NetworkGameBridge.Move.Steal, target: SeatOf(selectedTarget), targetCard: victimCardIndex);
         }
 
         public void SwapSelectedForLocalPlayer()
         {
-            if (Ready()) bridge.SwapRpc(selectedCardIndex, SeatOf(selectedTarget), -1);
+            Send(NetworkGameBridge.Move.Swap, selectedCardIndex, SeatOf(selectedTarget));
         }
 
         public void SwapForLocalPlayer(int theirCardIndex)
         {
-            if (Ready()) bridge.SwapRpc(selectedCardIndex, SeatOf(selectedTarget), theirCardIndex);
+            Send(NetworkGameBridge.Move.Swap, selectedCardIndex, SeatOf(selectedTarget), theirCardIndex);
         }
 
         public void PassForLocalPlayer()
         {
-            if (Ready()) bridge.PassRpc();
+            Send(NetworkGameBridge.Move.Pass);
         }
 
         public void PeekForLocalPlayer(int handIndex)
         {
-            if (Ready()) bridge.PeekRpc(handIndex);
+            Send(NetworkGameBridge.Move.Peek, handIndex);
         }
 
         public void AnswerTradeForLocalPlayer(bool accept)
         {
-            if (Ready()) bridge.AnswerTradeRpc(accept);
+            Send(accept ? NetworkGameBridge.Move.AcceptTrade : NetworkGameBridge.Move.RefuseTrade);
         }
 
         // ---------- Picks stay on this device ----------

@@ -438,6 +438,7 @@ namespace TDTS.UI
                 if (pauseTurn != view.TurnNumber) { pauseTurn = view.TurnNumber; pauseStart = Time.unscaledTime; }
                 float left = GameManager.Instance != null && GameManager.Instance.InNightPause
                     ? GameManager.Instance.NightPauseSecondsLeft
+                    : view is TDTS.Networking.ClientGameView remote ? remote.NightPauseSecondsLeft
                     : Mathf.Max(0f, GameManager.NightPauseSeconds - (Time.unscaledTime - pauseStart));
                 skipLabel.text = $"END TURN ({Mathf.CeilToInt(left)})  ·  PRESS ENTER";
                 skipLabel.alpha = 1f;

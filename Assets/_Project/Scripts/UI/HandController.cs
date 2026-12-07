@@ -231,7 +231,8 @@ namespace TDTS.UI
             IGameView view = GameView.Current;
             bool waiting = !view.IsLocalTurn && !(view.HasPendingTrade && view.TradeTo == view.LocalPlayer);
             float scale = waiting ? 96f / 104f : 1f;
-            float room = ((RectTransform)transform).rect.width;
+            Rect row = ((RectTransform)transform).rect;
+            float room = row.width;
             float width = 104f * Board.S * scale;
             float step = count > 1 ? Mathf.Min((waiting ? 86f : 90f) * Board.S, (room - width) / (count - 1)) : 0f;
             float start = room / 2f - (count - 1) * step / 2f;
@@ -241,12 +242,17 @@ namespace TDTS.UI
                 var rect = (RectTransform)cards[i].root.transform;
                 rect.pivot = new Vector2(0.5f, 0f);
                 rect.sizeDelta = new Vector2(104f * Board.S, 146f * Board.S);
-                float fromMiddle = i - (count - 1) / 2f;
                 bool up = !waiting && (i == picked || i == asked || i == peekIndex);
+                float tilt = TableInput.Tilt(i, count) * (waiting ? 1.7f : 2f);
+                float y = ((waiting ? -100f : -84f) + (up ? 34f : 0f)) * Board.S;
+                if (Application.platform == RuntimePlatform.Android)
+                {
+                    // The row ends at the board edge. Leave room for the tilted card's lower corner.
+                    float overhang = width * 0.5f * Mathf.Abs(Mathf.Sin(tilt * Mathf.Deg2Rad));
+                    y = Mathf.Max(y, -row.height * 0.5f + 8f * Board.S + overhang);
+                }
                 // Every card leans, never two the same way (flat cards look stiff). The card glides there.
-                CardMotion.On(rect.gameObject).SetTarget(
-                    new Vector2(start + i * step, ((waiting ? -100f : -84f) + (up ? 34f : 0f)) * Board.S),
-                    TableInput.Tilt(i, count) * (waiting ? 1.7f : 2f), scale);
+                CardMotion.On(rect.gameObject).SetTarget(new Vector2(start + i * step, y), tilt, scale);
                 HoverGlow glow = rect.GetComponent<HoverGlow>();
                 if (glow != null) glow.SetLayoutScale(scale);
                 rect.SetSiblingIndex(i);

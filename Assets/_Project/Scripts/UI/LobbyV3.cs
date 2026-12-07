@@ -34,6 +34,8 @@ namespace TDTS.UI
         private SessionManager sessions;
         private Transform canvas;
         private bool busy;
+        private bool lanMode;
+        internal static bool OpenInLanMode { get; set; }
 
         // Open bunkers
         private RectTransform browse, notes;
@@ -49,7 +51,7 @@ namespace TDTS.UI
 
         // Waiting room
         private RectTransform wait, seatLayer, tagLayer;
-        private TextMeshProUGUI bannerTitle, bannerSub, codeText, waitLine, mainLabel;
+        private TextMeshProUGUI bannerTitle, bannerSub, codeCaption, codeText, waitLine, mainLabel;
         private Button mainButton;
         private Image mainImage;
         private string seatedSignature = "";
@@ -68,6 +70,7 @@ namespace TDTS.UI
         {
             TDTS.Audio.Music.Play(TDTS.Audio.MusicTrack.Menu); // keeps playing if it already is
             mainMenuScene = menuScene;
+            lanMode = OpenInLanMode;
             sessions = SessionManager.GetOrCreate();
             sessions.OnSessionChanged += Refresh;
             sessions.OnStatus += ShowStatus;
@@ -79,7 +82,7 @@ namespace TDTS.UI
             BuildCustomize();
             statusText = Label(canvas, "Status", 20, false, TextAlignmentOptions.Center, 360, 1032, 1200, 34, UITheme.Cream);
             ArtKit.Full(canvas, "ScreenFrame", ArtKit.Get("UI3/screen_frame"));
-            ShowStatus("Pick a bunker to join, or open your own.");
+            ShowStatus(sessions.LastStatus ?? (lanMode ? "" : "Pick a bunker to join, or open your own."));
             Refresh();
         }
 
@@ -92,7 +95,7 @@ namespace TDTS.UI
 
         private void Update()
         {
-            if (browse == null || !browse.gameObject.activeSelf || busy || refreshing) return;
+            if (lanMode || browse == null || !browse.gameObject.activeSelf || busy || refreshing) return;
             if (Time.unscaledTime >= nextRefresh) RefreshTables();
             if (updatedText != null && lastRefresh != default)
             {
@@ -121,7 +124,8 @@ namespace TDTS.UI
             if (busy) return;
             SetBusy(true);
             TDTS.Audio.Sfx.Play("ui_pin", 0.7f); // your notice goes up on the board
-            await sessions.HostAsync(nameField.text, makePublic);
+            if (lanMode) sessions.HostLan(nameField.text);
+            else await sessions.HostAsync(nameField.text, makePublic);
             SetBusy(false);
         }
 
@@ -139,7 +143,8 @@ namespace TDTS.UI
         {
             if (busy) return;
             SetBusy(true);
-            await sessions.JoinAsync(codeField.text, nameField.text);
+            if (lanMode) await sessions.JoinLanAsync(codeField.text, nameField.text);
+            else await sessions.JoinAsync(codeField.text, nameField.text);
             SetBusy(false);
         }
 
@@ -154,6 +159,7 @@ namespace TDTS.UI
 
         private async void BackToMenu()
         {
+            if (busy) return;
             if (sessions.InSession) await sessions.LeaveAsync();
             SceneManager.LoadScene(mainMenuScene);
         }
@@ -176,6 +182,11 @@ namespace TDTS.UI
 
         private void CopyCode()
         {
+            if (sessions.InLanSession && string.IsNullOrEmpty(sessions.JoinCode))
+            {
+                ShowStatus("Find the host's IPv4 address in its Wi-Fi settings.");
+                return;
+            }
             GUIUtility.systemCopyBuffer = sessions.JoinCode;
             ShowStatus($"Copied {sessions.JoinCode}.");
         }
@@ -218,28 +229,33 @@ namespace TDTS.UI
             string host = seats.Find(s => s.isHost).name ?? "the host";
 
             bannerTitle.text = (string.IsNullOrEmpty(sessions.TableName) ? SessionManager.TablePrefix + host : sessions.TableName).ToUpperInvariant();
-            bannerSub.text = $"{(sessions.IsPublic ? "PUBLIC" : "PRIVATE")} TABLE  ·  {seats.Count}/{SessionManager.MaxPlayers} PLAYERS  ·  "
+            string tableType = sessions.InLanSession ? "LAN" : sessions.IsPublic ? "PUBLIC" : "PRIVATE";
+            bannerSub.text = $"{tableType} TABLE  ·  {seats.Count}/{SessionManager.MaxPlayers} PLAYERS  ·  "
                            + (sessions.IsHost ? "YOU ARE THE HOST" : "YOU'RE IN");
             string code = sessions.JoinCode ?? "";
-            codeText.text = code;
+            codeCaption.text = sessions.InLanSession ? "<b>HOST IP</b>" : "<b>INVITE CODE</b>";
+            codeText.fontSize = sessions.InLanSession ? 25 : 46;
+            codeText.characterSpacing = sessions.InLanSession ? 0f : 12f;
+            codeText.text = sessions.InLanSession && string.IsNullOrEmpty(code) ? "See Wi-Fi settings" : code;
 
             SeatEveryone(seats, you);
 
             // The big button: START for the host (once everyone's ready), READY for guests
             int guests = seats.FindAll(s => !s.isHost).Count;
-            int readyGuests = seats.FindAll(s => !s.isHost && s.ready).Count;
+            int readyGuests = seats.FindAll(s => !s.isHost && s.ready &&
+                (!sessions.IsHost || sessions.TryGetApprovedClient(s.playerId, out _))).Count;
             int bots = Mathf.Max(0, SessionManager.MinPlayers - seats.Count);
             string botsLine = bots > 0 ? $" {bots} open seat{(bots == 1 ? "" : "s")} will be played by bots." : "";
             if (sessions.IsHost)
             {
                 ArtKit.Skin(mainImage, ArtKit.Get("UI3/btn_play"));
-                bool all = readyGuests == guests;
+                bool all = sessions.CanStartGame;
                 mainLabel.text = all ? "START GAME" : $"WAITING · {readyGuests}/{guests} READY";
                 waitLine.text = all ? "Everyone's ready." + botsLine : "Waiting for everyone to press READY. You can customize meanwhile.";
             }
             else
             {
-                bool ready = seats[you].ready;
+                bool ready = seats.Exists(s => s.isYou && s.ready);
                 ArtKit.Skin(mainImage, ArtKit.Get(ready ? "UI3/btn_small" : "Lobby/btn_join"));
                 mainLabel.text = ready ? "READY · TAP TO UNDO" : "I'M READY";
                 waitLine.text = ready ? $"Waiting for {host} to start." + botsLine : "Press READY when you're set. You can customize while you wait.";
@@ -247,7 +263,7 @@ namespace TDTS.UI
             mainButton.interactable = !busy && MainInteractable();
         }
 
-        private bool MainInteractable() => sessions != null && sessions.InSession && (!sessions.IsHost || sessions.EveryoneReady);
+        private bool MainInteractable() => sessions != null && sessions.InSession && (!sessions.IsHost || sessions.CanStartGame);
 
         /// <summary>
         /// Everyone else sits where they'll play from, counted round to your left from you, on the 6-seat
@@ -324,12 +340,17 @@ namespace TDTS.UI
             ArtKit.Full(browse, "Shade", null, new Color(0.06f, 0.03f, 0.02f, 0.62f));
 
             var title = SundownFonts.Poster(Label(browse, "Title", 74, true, TextAlignmentOptions.TopLeft, 110, 40, 800, 90, UITheme.Gold));
-            title.text = "PLAY ONLINE";
+            title.text = lanMode ? "PLAY LAN" : "PLAY ONLINE";
             Label(browse, "Subtitle", 21, false, TextAlignmentOptions.TopLeft, 112, 128, 700, 30, UITheme.Cream).text =
-                "Pick a bunker to join, or open your own.";
+                lanMode ? "Connect both devices to the same Wi-Fi." : "Pick a bunker to join, or open your own.";
             PaperButton(browse, "UI3/btn_small", "‹ MENU", UITheme.Cream, 28, 1600, 50, 200, 90, BackToMenu);
 
             ArtKit.Box(browse, "Corkboard", ArtKit.Get("Lobby/corkboard"), 180, 196, 1560, 700);
+            if (lanMode)
+            {
+                BuildLanControls();
+                return;
+            }
             ArtKit.Box(browse, "Sign", ArtKit.Get("Lobby/sign"), 550, 86, 820, 150);
             Label(browse, "SignText", 46, true, TextAlignmentOptions.Center, 550, 126, 820, 54, Ink).text = "OPEN BUNKERS";
             Label(browse, "SignSub", 17, false, TextAlignmentOptions.Center, 550, 180, 820, 24, InkSoft).text = "PUBLIC TABLES  ·  TAP ONE TO JOIN";
@@ -351,6 +372,22 @@ namespace TDTS.UI
             PaperButton(browse, "UI3/btn_small", "JOIN", UITheme.Cream, 28, 992, 940, 190, 90, JoinByCode);
             PaperButton(browse, "UI3/btn_small", "REFRESH", UITheme.Cream, 26, 1300, 940, 230, 90, () => { if (!refreshing) RefreshTables(); });
             updatedText = Label(browse, "Updated", 16, false, TextAlignmentOptions.MidlineLeft, 1546, 946, 260, 76, UITheme.Cream);
+        }
+
+        private void BuildLanControls()
+        {
+            Label(browse, "LanInstructions", 29, false, TextAlignmentOptions.Center, 450, 330, 1020, 64, UITheme.Cream).text =
+                "Host a table, or enter the host's Wi-Fi IP address.";
+            Label(browse, "NameLabel", 24, true, TextAlignmentOptions.MidlineRight, 460, 453, 190, 64, UITheme.Cream).text = "NAME";
+            nameField = Field(browse, "Name", 680, 453, 560, 16, false);
+            nameField.text = SessionManager.SavedPlayerName;
+            Label(browse, "AddressLabel", 24, true, TextAlignmentOptions.MidlineRight, 460, 545, 190, 64, UITheme.Cream).text = "HOST IP";
+            codeField = Field(browse, "Address", 680, 545, 560, 15, false);
+            ((TMP_Text)codeField.placeholder).text = "192.168.1.25";
+            codeField.keyboardType = TouchScreenKeyboardType.NumbersAndPunctuation;
+            codeField.onSubmit.AddListener(_ => JoinByCode());
+            PaperButton(browse, "UI3/btn_small", "HOST LAN", UITheme.Cream, 30, 680, 665, 260, 90, OpenTable);
+            PaperButton(browse, "UI3/btn_small", "JOIN LAN", UITheme.Cream, 30, 980, 665, 260, 90, JoinByCode);
         }
 
         private void BuildNotes()
@@ -496,7 +533,7 @@ namespace TDTS.UI
             bannerSub = Label(wait, "BannerSub", 17, false, TextAlignmentOptions.Center, 560, 120, 800, 24, InkSoft);
 
             ArtKit.Box(wait, "CodeTag", ArtKit.Get("Lobby/code_tag"), 70, 60, 360, 120);
-            Label(wait, "CodeCaption", 14, false, TextAlignmentOptions.TopLeft, 154, 82, 260, 20, Ink).text = "<b>INVITE CODE</b>";
+            codeCaption = Label(wait, "CodeCaption", 14, false, TextAlignmentOptions.TopLeft, 154, 82, 260, 20, Ink);
             codeText = Label(wait, "Code", 46, true, TextAlignmentOptions.TopLeft, 154, 102, 270, 56, Ink);
             codeText.characterSpacing = 12f;
             PaperButton(wait, "UI3/btn_small", "COPY", UITheme.Cream, 28, 1600, 50, 200, 90, CopyCode);

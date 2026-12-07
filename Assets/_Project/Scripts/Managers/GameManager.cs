@@ -151,6 +151,16 @@ namespace TDTS.Managers
         /// <summary>A person plays this seat (here or on another device), so bots leave it alone.</summary>
         public bool IsHuman(PlayerData player) => player != null && humans.Contains(player);
 
+        internal void ReleaseNetworkSeat(string playerId)
+        {
+            foreach (PlayerData player in players)
+            {
+                if (player.accountId != playerId) continue;
+                ReleaseSeat(player);
+                break;
+            }
+        }
+
         /// <summary>
         /// Online host: this person left the table. A bot takes over their seat so the game keeps
         /// moving, including a turn or a trade answer they were in the middle of.
@@ -218,9 +228,25 @@ namespace TDTS.Managers
                 gameObject.AddComponent<BotController>();
 
             SetUpGame();
-            TryTransition(GameState.DayPhase);
+            var session = SessionManager.Instance;
+            if (NetworkGameBridge.IsOnlineHost && session != null && !session.EveryoneLoadedGame)
+                session.OnEveryoneLoadedGame += BeginMatch;
+            else
+                BeginMatch();
+        }
 
+        private void BeginMatch()
+        {
+            if (SessionManager.Instance != null) SessionManager.Instance.OnEveryoneLoadedGame -= BeginMatch;
+            TryTransition(GameState.DayPhase);
             if (NetworkGameBridge.IsOnlineHost) NetworkGameBridge.SpawnForHost();
+        }
+
+        private void OnDestroy()
+        {
+            if (SessionManager.Instance != null) SessionManager.Instance.OnEveryoneLoadedGame -= BeginMatch;
+            if (Instance == this) Instance = null;
+            if (ReferenceEquals(GameView.Current, this)) GameView.Current = null;
         }
 
         private void Update()
@@ -249,9 +275,9 @@ namespace TDTS.Managers
             if (players.Count == 0)
             {
                 SessionManager sessions = SessionManager.Instance;
-                if (sessions != null && sessions.InSession)
+                if (sessions != null && sessions.MatchSeats != null && NetworkGameBridge.IsOnlineHost)
                 {
-                    foreach (SessionManager.SeatInfo seat in sessions.GetSeats())
+                    foreach (SessionManager.SeatInfo seat in sessions.MatchSeats)
                     {
                         RegisterPlayer(seat.name);
                         PlayerData added = players[players.Count - 1];

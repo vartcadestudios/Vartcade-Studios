@@ -1,3 +1,4 @@
+using System.IO;
 using Unity.Netcode;
 using TDTS.Data;
 using TDTS.Managers;
@@ -10,6 +11,7 @@ namespace TDTS.Networking
     /// </summary>
     public struct CardSnapshot : INetworkSerializable
     {
+        public int selectionId; // populated only for the recipient's hand
         public FrontType front;
         public SupplyKind frontSupply;
         public MorningActionType morningAction;
@@ -77,6 +79,7 @@ namespace TDTS.Networking
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
+            serializer.SerializeValue(ref selectionId);
             serializer.SerializeValue(ref front);
             serializer.SerializeValue(ref frontSupply);
             serializer.SerializeValue(ref morningAction);
@@ -96,6 +99,7 @@ namespace TDTS.Networking
     /// </summary>
     public struct SeatSnapshot : INetworkSerializable
     {
+        public int revision;
         public int yourSeat;
 
         public GameState state;
@@ -126,13 +130,14 @@ namespace TDTS.Networking
         public int tradeFrom;          // -1 = no trade waiting
         public int tradeTo;
         public int tradeWanted;        // the card asked for, as an index into tradeTo's hand
-        public float tradeSecondsLeft;
+        public double tradeDeadline, nightDeadline;
 
         public string[] log;           // already filtered for this seat (spec C1)
         public int peekIndex;          // -1, or the card you just peeked at
 
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
+            serializer.SerializeValue(ref revision);
             serializer.SerializeValue(ref yourSeat);
             serializer.SerializeValue(ref state);
             serializer.SerializeValue(ref day);
@@ -149,10 +154,10 @@ namespace TDTS.Networking
             serializer.SerializeValue(ref rondo);
             serializer.SerializeValue(ref eyesClosed);
 
-            SerializeStrings(serializer, ref names);
+            SerializeStrings(serializer, ref names, SessionManager.MaxPlayers);
             SerializeArray(serializer, ref handCounts);
             SerializeArray(serializer, ref seated);
-            SerializeStrings(serializer, ref resultReasons);
+            SerializeStrings(serializer, ref resultReasons, SessionManager.MaxPlayers);
             SerializeCards(serializer, ref hand);
             SerializeCards(serializer, ref fronts);
 
@@ -161,16 +166,18 @@ namespace TDTS.Networking
             if (tradeFrom >= 0) serializer.SerializeValue(ref offeredCard);
             serializer.SerializeValue(ref tradeTo);
             serializer.SerializeValue(ref tradeWanted);
-            serializer.SerializeValue(ref tradeSecondsLeft);
+            serializer.SerializeValue(ref tradeDeadline);
+            serializer.SerializeValue(ref nightDeadline);
 
-            SerializeStrings(serializer, ref log);
+            SerializeStrings(serializer, ref log, 40);
             serializer.SerializeValue(ref peekIndex);
         }
 
-        private static void SerializeStrings<T>(BufferSerializer<T> serializer, ref string[] values) where T : IReaderWriter
+        private static void SerializeStrings<T>(BufferSerializer<T> serializer, ref string[] values, int max) where T : IReaderWriter
         {
             int count = values?.Length ?? 0;
             serializer.SerializeValue(ref count);
+            CheckCount(count, max);
             if (serializer.IsReader) values = new string[count];
             for (int i = 0; i < count; i++)
             {
@@ -184,6 +191,7 @@ namespace TDTS.Networking
         {
             int count = values?.Length ?? 0;
             serializer.SerializeValue(ref count);
+            CheckCount(count, SessionManager.MaxPlayers);
             if (serializer.IsReader) values = new int[count];
             for (int i = 0; i < count; i++) serializer.SerializeValue(ref values[i]);
         }
@@ -192,6 +200,7 @@ namespace TDTS.Networking
         {
             int count = values?.Length ?? 0;
             serializer.SerializeValue(ref count);
+            CheckCount(count, SessionManager.MaxPlayers);
             if (serializer.IsReader) values = new bool[count];
             for (int i = 0; i < count; i++) serializer.SerializeValue(ref values[i]);
         }
@@ -200,8 +209,14 @@ namespace TDTS.Networking
         {
             int count = cards?.Length ?? 0;
             serializer.SerializeValue(ref count);
+            CheckCount(count, 512);
             if (serializer.IsReader) cards = new CardSnapshot[count];
             for (int i = 0; i < count; i++) serializer.SerializeValue(ref cards[i]);
+        }
+
+        private static void CheckCount(int count, int max)
+        {
+            if (count < 0 || count > max) throw new InvalidDataException("Invalid TDTS snapshot array length.");
         }
     }
 }

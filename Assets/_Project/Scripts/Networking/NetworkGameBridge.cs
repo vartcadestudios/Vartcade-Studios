@@ -8,10 +8,7 @@ using TDTS.Managers;
 namespace TDTS.Networking
 {
     /// <summary>
-    /// Online play, host-authoritative. The host spawns this in the Game scene. Each client tells it
-    /// who they are, then asks for actions with RPCs; the host checks every request by running the
-    /// normal GameManager rules for that client's seat. After any change the host sends each client
-    /// a snapshot of only what their seat may see (SeatSnapshot).
+    /// Runs the same host-authoritative game protocol for every NGO connection.
     /// </summary>
     public class NetworkGameBridge : NetworkBehaviour
     {
@@ -22,6 +19,9 @@ namespace TDTS.Networking
         private GameManager gm;
         private readonly Dictionary<ulong, PlayerData> seatOf = new Dictionary<ulong, PlayerData>();
         private readonly Dictionary<PlayerData, int> pendingPeek = new Dictionary<PlayerData, int>();
+        private readonly Dictionary<CardData, int> cardIds = new Dictionary<CardData, int>();
+        private readonly Dictionary<ulong, double> actionReadyAt = new Dictionary<ulong, double>();
+        private int revision;
         private bool dirty;
 
         public static bool IsOnline => NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
@@ -67,11 +67,11 @@ namespace TDTS.Networking
                 gm = GameManager.Instance;
                 if (gm == null) return;
                 gm.OnStateChanged += HandleStateChanged;
-                gm.OnHandsChanged += MarkDirty;
-                gm.OnDeckChanged += MarkDirty;
+                gm.OnHandsChanged += StateChanged;
+                gm.OnDeckChanged += StateChanged;
                 gm.OnPlayLogChanged += MarkDirty;
-                gm.OnTurnChanged += MarkDirty;
-                gm.OnTradeOffered += MarkDirty;
+                gm.OnTurnChanged += StateChanged;
+                gm.OnTradeOffered += StateChanged;
                 gm.OnRondoSpun += HandleRondoSpun;
                 gm.OnPeeked += HandlePeeked;
                 NetworkManager.OnClientDisconnectCallback += HandleClientLeft;
@@ -80,7 +80,7 @@ namespace TDTS.Networking
             {
                 ClientGameView view = ClientGameView.Instance;
                 if (view != null) view.Attach(this);
-                HelloRpc(SessionManager.Instance != null ? SessionManager.Instance.LocalPlayerId ?? "" : "");
+                RequestSnapshotRpc();
             }
         }
 
@@ -92,19 +92,25 @@ namespace TDTS.Networking
                 if (NetworkManager != null) NetworkManager.OnClientDisconnectCallback -= HandleClientLeft;
                 if (gm == null) return;
                 gm.OnStateChanged -= HandleStateChanged;
-                gm.OnHandsChanged -= MarkDirty;
-                gm.OnDeckChanged -= MarkDirty;
+                gm.OnHandsChanged -= StateChanged;
+                gm.OnDeckChanged -= StateChanged;
                 gm.OnPlayLogChanged -= MarkDirty;
-                gm.OnTurnChanged -= MarkDirty;
-                gm.OnTradeOffered -= MarkDirty;
+                gm.OnTurnChanged -= StateChanged;
+                gm.OnTradeOffered -= StateChanged;
                 gm.OnRondoSpun -= HandleRondoSpun;
                 gm.OnPeeked -= HandlePeeked;
             }
         }
 
         private void MarkDirty() => dirty = true;
-        private void HandleStateChanged(GameState previous, GameState next) => dirty = true;
-        private void HandleRondoSpun(RondoResult result) => dirty = true;
+        private void StateChanged()
+        {
+            revision++;
+            dirty = true;
+        }
+
+        private void HandleStateChanged(GameState previous, GameState next) => StateChanged();
+        private void HandleRondoSpun(RondoResult result) => StateChanged();
 
         private void HandlePeeked(PlayerData player, int handIndex)
         {
@@ -114,9 +120,8 @@ namespace TDTS.Networking
 
         private void HandleClientLeft(ulong clientId)
         {
-            if (!seatOf.TryGetValue(clientId, out PlayerData seat)) return;
+            actionReadyAt.Remove(clientId);
             seatOf.Remove(clientId);
-            gm.ReleaseSeat(seat);
         }
 
         // Batch everything that changed this frame into one snapshot per client
@@ -130,68 +135,64 @@ namespace TDTS.Networking
 
         // ---------- Client -> host requests ----------
 
-        /// <summary>A client says which lobby player it is, so the host knows its seat.</summary>
+        /// <summary>Resolve the sender through host approval. No identity is accepted in a gameplay RPC.</summary>
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void HelloRpc(string accountId, RpcParams rpcParams = default)
+        internal void RequestSnapshotRpc(RpcParams rpcParams = default)
         {
             ulong client = rpcParams.Receive.SenderClientId;
-            PlayerData seat = gm?.Players.FirstOrDefault(p => !string.IsNullOrEmpty(accountId) && p.accountId == accountId);
-            if (seat == null)
+            if (gm == null || !AllowRequest(client)) return;
+            if (!seatOf.TryGetValue(client, out PlayerData seat))
             {
-                Debug.LogWarning($"[Bridge] Client {client} isn't at this table ({accountId}).");
-                return;
+                var room = SessionManager.Instance;
+                seat = gm.Players.FirstOrDefault(player => player != gm.LocalPlayer && gm.IsHuman(player) &&
+                    !string.IsNullOrEmpty(player.accountId) && room != null &&
+                    room.TryGetApprovedClient(player.accountId, out ulong approved) && approved == client);
+                if (seat == null || seatOf.ContainsValue(seat)) return;
+                seatOf.Add(client, seat);
             }
-            seatOf[client] = seat;
-            Debug.Log($"[Bridge] Client {client} plays {seat.playerName}.");
             SendSnapshot(client, seat);
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void DrawRpc(RpcParams rpcParams = default)
-        {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.DrawCard(me);
-        }
+        internal enum Move : byte { Draw, OfferTrade, AcceptTrade, RefuseTrade, Peek, Steal, Swap, PlayCard, Pass }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void OfferTradeRpc(int handIndex, int targetSeat, int wantedIndex, RpcParams rpcParams = default)
+        internal void MoveRpc(Move move, int expectedRevision, int handIndex, int targetSeat, int targetCard,
+            RpcParams rpcParams = default)
         {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.OfferTrade(me, handIndex, SeatAt(targetSeat), wantedIndex);
+            ulong client = rpcParams.Receive.SenderClientId;
+            if (!TrySeat(client, out PlayerData me) || !AllowRequest(client)) return;
+            if (expectedRevision != revision)
+            {
+                SendSnapshot(client, me);
+                return;
+            }
+
+            PlayerData target = SeatAt(targetSeat);
+            if (targetSeat != -1 && target == null) return;
+            switch (move)
+            {
+                case Move.Draw: gm.DrawCard(me); break;
+                case Move.OfferTrade: gm.OfferTrade(me, handIndex, target, targetCard); break;
+                case Move.AcceptTrade: gm.AnswerTrade(me, true); break;
+                case Move.RefuseTrade: gm.AnswerTrade(me, false); break;
+                case Move.Peek: gm.PeekCard(me, handIndex); break;
+                case Move.Steal: gm.StealFrom(me, target, targetCard); break;
+                case Move.Swap:
+                    if (targetCard == -1 || (target != null && targetCard >= 0 && targetCard < target.hand.Count))
+                        gm.SwapWith(me, handIndex, target, targetCard);
+                    break;
+                case Move.PlayCard: gm.PlayChosenCard(me, handIndex, target); break;
+                case Move.Pass: gm.PassTurn(me); break;
+            }
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void AnswerTradeRpc(bool accept, RpcParams rpcParams = default)
+        private bool AllowRequest(ulong client)
         {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.AnswerTrade(me, accept);
-        }
-
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void PeekRpc(int handIndex, RpcParams rpcParams = default)
-        {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.PeekCard(me, handIndex);
-        }
-
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void StealRpc(int targetSeat, int victimCardIndex, RpcParams rpcParams = default)
-        {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.StealFrom(me, SeatAt(targetSeat), victimCardIndex);
-        }
-
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void SwapRpc(int handIndex, int targetSeat, int theirCardIndex, RpcParams rpcParams = default)
-        {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.SwapWith(me, handIndex, SeatAt(targetSeat), theirCardIndex);
-        }
-
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void PlayCardRpc(int handIndex, int targetSeat, RpcParams rpcParams = default)
-        {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.PlayChosenCard(me, handIndex, SeatAt(targetSeat));
-        }
-
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void PassRpc(RpcParams rpcParams = default)
-        {
-            if (TrySeat(rpcParams, out PlayerData me)) gm.PassTurn(me);
+            if (!NetworkManager.ConnectedClients.ContainsKey(client)) return false;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (actionReadyAt.TryGetValue(client, out double readyAt) && now < readyAt) return false;
+            actionReadyAt[client] = now + 0.075;
+            return true;
         }
 
         // ---------- Quick chat (lines and faces, UI/QuickChat.cs) ----------
@@ -202,7 +203,8 @@ namespace TDTS.Networking
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void ChatRpc(int line, RpcParams rpcParams = default)
         {
-            if (TrySeat(rpcParams, out PlayerData me)) HostSay(IndexOf(me), line);
+            ulong client = rpcParams.Receive.SenderClientId;
+            if (TrySeat(client, out PlayerData me) && AllowRequest(client)) HostSay(IndexOf(me), line);
         }
 
         /// <summary>Host only: shows a line from this seat on every device (2.5 s apart per seat, so nobody floods it).</summary>
@@ -214,7 +216,7 @@ namespace TDTS.Networking
             ShowChatRpc(seat, line);
         }
 
-        [Rpc(SendTo.ClientsAndHost)]
+        [Rpc(SendTo.ClientsAndHost, InvokePermission = RpcInvokePermission.Server)]
         private void ShowChatRpc(int seat, int line)
         {
             IGameView view = GameView.Current;
@@ -222,10 +224,12 @@ namespace TDTS.Networking
             TDTS.UI.QuickChat.Show(view.Players[seat], line);
         }
 
-        private bool TrySeat(RpcParams rpcParams, out PlayerData seat)
+        private bool TrySeat(ulong client, out PlayerData seat)
         {
             seat = null;
-            return gm != null && seatOf.TryGetValue(rpcParams.Receive.SenderClientId, out seat);
+            return gm != null && seatOf.TryGetValue(client, out seat) && gm.IsHuman(seat) &&
+                SessionManager.Instance != null &&
+                SessionManager.Instance.TryGetApprovedClient(seat.accountId, out ulong approved) && approved == client;
         }
 
         private PlayerData SeatAt(int seat) => seat >= 0 && seat < gm.Players.Count ? gm.Players[seat] : null;
@@ -242,15 +246,27 @@ namespace TDTS.Networking
 
         private void SendSnapshot(ulong client, PlayerData seat)
         {
-            if (!NetworkManager.ConnectedClients.ContainsKey(client)) return;
+            if (!TrySeat(client, out PlayerData approvedSeat) || approvedSeat != seat) return;
             SnapshotRpc(BuildSnapshot(seat), RpcTarget.Single(client, RpcTargetUse.Temp));
         }
 
-        [Rpc(SendTo.SpecifiedInParams)]
+        [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
         private void SnapshotRpc(SeatSnapshot snapshot, RpcParams rpcParams)
         {
             ClientGameView view = ClientGameView.Instance;
             if (view != null) view.Apply(snapshot);
+        }
+
+        private CardSnapshot PrivateCard(CardData card, bool revealed)
+        {
+            if (!cardIds.TryGetValue(card, out int id))
+            {
+                id = cardIds.Count + 1;
+                cardIds.Add(card, id);
+            }
+            CardSnapshot snapshot = revealed ? CardSnapshot.Revealed(card) : CardSnapshot.From(card);
+            snapshot.selectionId = id;
+            return snapshot;
         }
 
         /// <summary>Only what this seat may know: its own cards, everyone's fronts, and its own view of the log.</summary>
@@ -261,6 +277,7 @@ namespace TDTS.Networking
             GameManager.TradeOffer trade = gm.PendingTrade;
             return new SeatSnapshot
             {
+                revision = revision,
                 yourSeat = IndexOf(seat),
                 state = gm.CurrentState,
                 day = gm.CurrentDay,
@@ -284,7 +301,7 @@ namespace TDTS.Networking
                 resultReasons = players.Select(p => gm.CurrentState == GameState.Sundown ? p.resultReason : "").ToArray(),
 
                 // At Sundown every hand is turned over for the count (the ending flips them card by card)
-                hand = seat.hand.Select(c => gm.CurrentState == GameState.Sundown ? CardSnapshot.Revealed(c) : CardSnapshot.From(c)).ToArray(),
+                hand = seat.hand.Select(c => PrivateCard(c, gm.CurrentState == GameState.Sundown)).ToArray(),
                 fronts = players.SelectMany(p => p.hand).Select(c => gm.CurrentState == GameState.Sundown ? CardSnapshot.Revealed(c) : CardSnapshot.FrontOf(c)).ToArray(),
 
                 phaseTurnOrder = gm.PhaseTurnOrder.Select(IndexOf).ToArray(),
@@ -292,7 +309,8 @@ namespace TDTS.Networking
                 tradeFrom = trade != null ? IndexOf(trade.from) : -1,
                 tradeTo = trade != null ? IndexOf(trade.to) : -1,
                 tradeWanted = gm.TradeWantedIndex,
-                tradeSecondsLeft = gm.TradeSecondsLeft,
+                tradeDeadline = trade == null ? -1 : NetworkManager.ServerTime.Time + gm.TradeSecondsLeft,
+                nightDeadline = gm.InNightPause ? NetworkManager.ServerTime.Time + gm.NightPauseSecondsLeft : -1,
 
                 log = gm.LogFor(seat).ToArray(),
                 peekIndex = pendingPeek.TryGetValue(seat, out int peek) ? peek : -1,

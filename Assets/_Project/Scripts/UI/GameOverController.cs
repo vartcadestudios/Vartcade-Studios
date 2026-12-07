@@ -110,11 +110,12 @@ namespace TDTS.UI
             return "";
         }
 
-        public void OnBackToMenuPressed()
+        public async void OnBackToMenuPressed()
         {
             Time.timeScale = 1f;
-            if (NetworkGameBridge.IsOnline && SessionManager.Instance != null) _ = SessionManager.Instance.LeaveAsync();
-            SceneManager.LoadScene(mainMenuSceneName);
+            if (SessionManager.Instance != null && SessionManager.Instance.InSession)
+                await SessionManager.Instance.LeaveAsync();
+            if (this != null) SceneManager.LoadScene(mainMenuSceneName);
         }
 
         private void OnPlayAgainPressed() => SceneManager.LoadScene(SceneManager.GetActiveScene().name);
