@@ -58,7 +58,7 @@ namespace TDTS.UI
             BuildKinds();
             BuildPortrait();
             BuildTimer();
-            // Design feedback (Nov 26): no Bunker box or Pause button (Esc still pauses), no timer ring
+            // Keep the bunker box and timer hidden in the room layout.
             bunkerBox.gameObject.SetActive(false);
             if (TableRoom.ArtRoom)
             {
@@ -433,11 +433,14 @@ namespace TDTS.UI
             Board.Text(bunkerBox, "Seats", $"{seats} seats", 16f + icons + 10f, 26f, 60f, 15f, 13f, UITheme.Cream);
 
             RectTransform pause = Board.Box(board, "Pause", 1280f - 20f - 48f, 16f, 48f, 48f, Panel, 10f, Board.Hex("#4A4A4A"), 2f);
-            pause.GetComponent<Image>().raycastTarget = true;
+            Image face = pause.GetComponent<Image>();
+            face.raycastTarget = true;
             Board.Box(pause, "Bar", 17f, 15f, 3f, 18f, UITheme.Cream, 1.5f);
             Board.Box(pause, "Bar", 28f, 15f, 3f, 18f, UITheme.Cream, 1.5f);
-            pause.gameObject.AddComponent<Button>().onClick.AddListener(() => { if (PauseManager.Instance != null) PauseManager.Instance.TogglePause(); });
-            pause.gameObject.SetActive(false); // design feedback (Nov 26): removed with the Bunker box; Esc pauses
+            Button button = pause.gameObject.AddComponent<Button>();
+            button.targetGraphic = face;
+            button.onClick.AddListener(() => { if (PauseManager.Instance != null) PauseManager.Instance.TogglePause(); });
+            pause.gameObject.SetActive(Application.platform == RuntimePlatform.Android);
         }
 
         // ---------- Real Supply: one box that opens into four (design feedback, Nov 25) ----------

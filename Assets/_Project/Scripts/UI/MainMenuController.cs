@@ -47,7 +47,9 @@ namespace TDTS.UI
             art = StreetBackdrop.Available && ArtKit.Has("UI3/btn_play");
             if (art)
             {
-                StreetBackdrop.Create(canvas);
+                var street = StreetBackdrop.Create(canvas);
+                if (Application.platform == RuntimePlatform.Android)
+                    street.gameObject.AddComponent<RectMask2D>();
                 backdropChildren = canvas.childCount; // everything after this is UI the HIDE UI button can hide
             }
             else
