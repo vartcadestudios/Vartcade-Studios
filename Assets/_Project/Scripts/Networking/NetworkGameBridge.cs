@@ -275,6 +275,7 @@ namespace TDTS.Networking
             IReadOnlyList<PlayerData> players = gm.Players;
 
             GameManager.TradeOffer trade = gm.PendingTrade;
+            float decisionSeconds = trade != null ? gm.TradeSecondsLeft : gm.TurnSecondsLeft;
             return new SeatSnapshot
             {
                 revision = revision,
@@ -309,7 +310,7 @@ namespace TDTS.Networking
                 tradeFrom = trade != null ? IndexOf(trade.from) : -1,
                 tradeTo = trade != null ? IndexOf(trade.to) : -1,
                 tradeWanted = gm.TradeWantedIndex,
-                tradeDeadline = trade == null ? -1 : NetworkManager.ServerTime.Time + gm.TradeSecondsLeft,
+                tradeDeadline = decisionSeconds < 0f ? -1 : NetworkManager.ServerTime.Time + decisionSeconds,
                 nightDeadline = gm.InNightPause ? NetworkManager.ServerTime.Time + gm.NightPauseSecondsLeft : -1,
 
                 log = gm.LogFor(seat).ToArray(),

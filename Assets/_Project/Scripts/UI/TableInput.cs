@@ -18,7 +18,7 @@ namespace TDTS.UI
     /// - Focus view: click an opponent to look at them: the table blurs (40%) and their cards line up
     ///   beside them. At Night, click one of their cards to steal it. A Flashlight opens the same view
     ///   with the backs it lit.
-    /// - Night pause: after your last Night action the turn waits 10 s; Enter or the small button ends it.
+    /// - End turn: skip during Trading Only, or end the pause after your last Night action.
     /// TableRoom adds this in the room layout.
     /// </summary>
     public class TableInput : MonoBehaviour
@@ -54,6 +54,8 @@ namespace TDTS.UI
         private void Update()
         {
             if (view == null) return;
+            if (overlay != null && overlay.name == "TradePicker" &&
+                (view.TurnNumber != tradePickerTurn || view.HasPendingTrade)) Close();
             RefreshOffer();
             RefreshSkip();
             if (overlay != null && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) Close();
@@ -281,7 +283,7 @@ namespace TDTS.UI
 
         // ---------- Trade picker ----------
 
-        private int tradeMine = -1, tradeWanted = -1;
+        private int tradeMine = -1, tradeWanted = -1, tradePickerTurn;
         private PlayerData tradeWith;
         private bool tradeFirstDraw;
 
@@ -291,6 +293,7 @@ namespace TDTS.UI
             var hand = view.LocalPlayer?.hand;
             if (hand == null || myIndex >= hand.Count || target == null) return;
             tradeMine = myIndex;
+            tradePickerTurn = view.TurnNumber;
             tradeWith = target;
             tradeWanted = -1;
             tradeFirstDraw = true;
@@ -406,13 +409,11 @@ namespace TDTS.UI
             Board.Poster(card, "REFUSE", 384f + 10f, 352f, 200f, 56f, Board.Hex("#2B2F33"), UITheme.Cream, 26f, -1f, () => view.AnswerTradeForLocalPlayer(false));
         }
 
-        // ---------- Night pause: Enter or the small button ends your turn ----------
+        // ---------- End turn ----------
 
         private void BuildSkipButton()
         {
-            // Small, at the bottom centre; grey until your Night actions are used
-            skipButton = Board.Box(canvas, "EndNightTurn", 0f, 0f, 260f, 38f, Board.Hex("#2B2F33"), 19f, Board.Hex("#4A4A4A"), 2f);
-            // Design feedback (Nov 26): at the top of the screen, clear of your hand
+            skipButton = Board.Box(canvas, "EndTurn", 0f, 0f, 260f, 38f, Board.Hex("#2B2F33"), 19f, Board.Hex("#4A4A4A"), 2f);
             skipButton.anchorMin = skipButton.anchorMax = new Vector2(0.5f, 1f);
             skipButton.pivot = new Vector2(0.5f, 1f);
             skipButton.anchoredPosition = new Vector2(0f, -12f * Board.S);
@@ -420,20 +421,29 @@ namespace TDTS.UI
             skipLabel = Board.Text(skipButton, "Label", "", 0f, 0f, 260f, 38f, 13f, UITheme.Cream, bold: true, align: TextAlignmentOptions.Center);
             Image hit = skipButton.GetComponent<Image>();
             hit.raycastTarget = true;
-            skipButton.gameObject.AddComponent<Button>().onClick.AddListener(SkipPause);
+            skipButton.gameObject.AddComponent<Button>().onClick.AddListener(SkipTurn);
             HoverGlow.Add(skipButton.gameObject);
             skipButton.gameObject.SetActive(false);
         }
 
         private bool LocalNight => view.IsLocalTurn && view.CurrentState == GameState.NightPhase;
         private bool Paused => LocalNight && view.ActionsLeft <= 0;
+        private bool LocalTradingOnly => view.IsLocalTurn && view.CurrentState == GameState.DayPhase
+            && view.CurrentDayRule == DayRule.TradingOnly;
 
         private void RefreshSkip()
         {
-            bool show = LocalNight;
+            bool show = LocalNight || LocalTradingOnly;
             skipButton.gameObject.SetActive(show);
             if (!show) return;
-            if (Paused)
+            if (LocalTradingOnly)
+            {
+                skipLabel.text = view.HasPendingTrade ? "CANCEL OFFER AND SKIP" : "SKIP TURN";
+                skipLabel.alpha = 1f;
+                skipButton.localScale = Vector3.one;
+                skipFill.color = Color.clear;
+            }
+            else if (Paused)
             {
                 if (pauseTurn != view.TurnNumber) { pauseTurn = view.TurnNumber; pauseStart = Time.unscaledTime; }
                 float left = GameManager.Instance != null && GameManager.Instance.InNightPause
@@ -446,8 +456,6 @@ namespace TDTS.UI
                 skipFill.color = UITheme.TealDark;
                 float pulse = Motion.Pulse(5f, 0.05f);
                 skipButton.localScale = new Vector3(pulse, pulse, 1f); // breathes while it waits for you
-                if (Keyboard.current != null && (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame))
-                    SkipPause();
             }
             else
             {
@@ -456,11 +464,15 @@ namespace TDTS.UI
                 skipButton.localScale = Vector3.one;
                 skipFill.color = new Color(0f, 0f, 0f, 0f);
             }
+            if (overlay == null && Keyboard.current != null
+                && (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.numpadEnterKey.wasPressedThisFrame))
+                SkipTurn();
         }
 
-        private void SkipPause()
+        private void SkipTurn()
         {
-            if (Paused) view.PassForLocalPlayer();
+            if ((LocalTradingOnly || Paused) && PauseManager.Instance?.IsPaused != true)
+                view.PassForLocalPlayer();
         }
     }
 }

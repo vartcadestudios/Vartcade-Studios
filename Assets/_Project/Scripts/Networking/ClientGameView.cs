@@ -126,7 +126,9 @@ namespace TDTS.Networking
         public CardData OfferedCard { get; private set; }
         public bool HasPendingTrade => hasSnapshot && snap.tradeFrom >= 0;
         public PlayerData TradeTo => HasPendingTrade ? Seat(snap.tradeTo) : null;
-        public float TradeSecondsLeft => SecondsLeft(snap.tradeDeadline);
+        public float TradeSecondsLeft => HasPendingTrade ? SecondsLeft(snap.tradeDeadline) : 0f;
+        public float TurnSecondsLeft => connectionReady && !HasPendingTrade && snap.tradeDeadline >= 0
+            ? SecondsLeft(snap.tradeDeadline) : -1f;
         internal float NightPauseSecondsLeft => SecondsLeft(snap.nightDeadline);
         private float SecondsLeft(double deadline)
         {

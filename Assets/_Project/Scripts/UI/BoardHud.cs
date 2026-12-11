@@ -15,15 +15,12 @@ namespace TDTS.UI
     /// - 03-6 Bunker box and Pause (right 20, top 16).
     /// - 03-7 YOUR KINDS panel (20,140, 190 wide): only cards you've peeked count.
     /// - 03-11 Your portrait (24,560) with the YOU tag; eyes closed at Night unless it's your turn.
-    /// - 03-8 The turn timer ring (812,124) on your turn. D-Q1 is open, so the ring only shows time; it
-    ///   doesn't end your turn.
+    /// - 03-8 The turn timer ring (812,124) on your turn, using the same clock as the game rules.
     /// - 03-12 The "Actions left" pill above the action column.
     /// TableHud adds this in the room layout.
     /// </summary>
     public class BoardHud : MonoBehaviour
     {
-        private const float DayTurnSeconds = 30f, NightTurnSeconds = 20f;
-
         private IGameView view;
         private RectTransform board, dayBox, bunkerBox, kinds, actionsPill, timer;
         private TextMeshProUGUI dayTitle, ofLabel, phaseTag, kindsCount, timerText;
@@ -36,8 +33,6 @@ namespace TDTS.UI
         public static Puppet LocalPortrait { get; private set; }
         private RectTransform portrait;
         private string hudShown = "", kindsShown = "", pillShown = "";
-        private int timerTurn = -1;
-        private float timerStart;
 
         private static readonly Color Panel = Board.Hex("#141A1E");
         private static readonly Color Muted = Board.Hex("#B9AFA3");
@@ -58,7 +53,7 @@ namespace TDTS.UI
             BuildKinds();
             BuildPortrait();
             BuildTimer();
-            // Keep the bunker box and timer hidden in the room layout.
+            // Keep the bunker box hidden in the room layout.
             bunkerBox.gameObject.SetActive(false);
             if (TableRoom.ArtRoom)
             {
@@ -84,8 +79,6 @@ namespace TDTS.UI
         private RectTransform waitBanner, turnOrder;
         private TextMeshProUGUI waitTitle, waitClock, waitStatus, waitNext;
         private RectTransform waitFill;
-        private int waitTurn = -1;
-        private float waitStart;
         private string orderShown = "";
 
         private void BuildWaiting()
@@ -114,11 +107,11 @@ namespace TDTS.UI
             if (!show) return;
 
             PlayerData active = view.ActivePlayer;
-            if (view.TurnNumber != waitTurn) { waitTurn = view.TurnNumber; waitStart = Time.unscaledTime; }
-            float left = Mathf.Max(0f, DayTurnSeconds - (Time.unscaledTime - waitStart));
+            float left = view.HasPendingTrade ? view.TradeSecondsLeft : view.TurnSecondsLeft;
+            float total = view.HasPendingTrade ? GameManager.TradeTimeoutSeconds : GameManager.DayTurnSeconds;
             waitTitle.text = $"{active.playerName.ToUpperInvariant()}'S TURN";
-            waitClock.text = $"0:{Mathf.CeilToInt(left):00}";
-            waitFill.sizeDelta = new Vector2(438f * Board.S * left / DayTurnSeconds, 8f * Board.S);
+            waitClock.text = left >= 0f ? $"0:{Mathf.CeilToInt(left):00}" : "";
+            waitFill.sizeDelta = new Vector2(438f * Board.S * Mathf.Clamp01(left / total), 8f * Board.S);
             var log = view.PlayLog;
             string last = log.Count > 0 ? System.Text.RegularExpressions.Regex.Replace(log[log.Count - 1], "<.*?>", "") : "";
             waitStatus.text = string.IsNullOrEmpty(last) || last.StartsWith("Day ") ? "Thinking..." : last;
@@ -440,7 +433,8 @@ namespace TDTS.UI
             Button button = pause.gameObject.AddComponent<Button>();
             button.targetGraphic = face;
             button.onClick.AddListener(() => { if (PauseManager.Instance != null) PauseManager.Instance.TogglePause(); });
-            pause.gameObject.SetActive(Application.platform == RuntimePlatform.Android);
+            pause.gameObject.SetActive(Application.platform is RuntimePlatform.Android
+                or RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor);
         }
 
         // ---------- Real Supply: one box that opens into four (design feedback, Nov 25) ----------
@@ -581,13 +575,13 @@ namespace TDTS.UI
 
         private void RefreshTimer()
         {
-            bool mine = view.IsLocalTurn && (view.CurrentState == GameState.DayPhase || view.CurrentState == GameState.NightPhase);
-            timer.gameObject.SetActive(mine);
-            if (!mine) return;
-            if (view.TurnNumber != timerTurn) { timerTurn = view.TurnNumber; timerStart = Time.unscaledTime; }
-            float total = view.CurrentState == GameState.NightPhase ? NightTurnSeconds : DayTurnSeconds;
-            float left = Mathf.Max(0f, total - (Time.unscaledTime - timerStart));
-            timerRing.fillAmount = left / total;
+            float left = view.HasPendingTrade ? view.TradeSecondsLeft : view.TurnSecondsLeft;
+            bool show = view.IsLocalTurn && left >= 0f;
+            timer.gameObject.SetActive(show);
+            if (!show) return;
+            float total = view.HasPendingTrade ? GameManager.TradeTimeoutSeconds :
+                view.CurrentState == GameState.NightPhase ? GameManager.NightTurnSeconds : GameManager.DayTurnSeconds;
+            timerRing.fillAmount = Mathf.Clamp01(left / total);
             timerRing.color = left < 5f ? UITheme.Brick : UITheme.Gold;
             timerText.text = Mathf.CeilToInt(left).ToString();
         }

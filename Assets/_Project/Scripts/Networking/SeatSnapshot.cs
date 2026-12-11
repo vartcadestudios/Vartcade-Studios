@@ -130,6 +130,7 @@ namespace TDTS.Networking
         public int tradeFrom;          // -1 = no trade waiting
         public int tradeTo;
         public int tradeWanted;        // the card asked for, as an index into tradeTo's hand
+        // The decision deadline is for the trade response if tradeFrom >= 0, otherwise for the turn.
         public double tradeDeadline, nightDeadline;
 
         public string[] log;           // already filtered for this seat (spec C1)

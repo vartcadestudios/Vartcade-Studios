@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using TDTS.Bots;
 using TDTS.Data;
 using TDTS.Networking;
 
@@ -94,6 +95,12 @@ namespace TDTS.Managers
         private TradeOffer pendingTrade;
         private float tradeOfferedAt;
         public const float TradeTimeoutSeconds = 30f; // spec R9
+        public const float DayTurnSeconds = 30f;
+        public const float NightTurnSeconds = 20f;
+        private float turnDeadline;
+        private bool timeoutTradeOffered;
+        private BotBrain timeoutBrain;
+        private LiveBotTable timeoutTable;
 
         /// <summary>Spec zone Z5: a card offered to another player for one of theirs, waiting for their answer.</summary>
         public class TradeOffer
@@ -251,17 +258,69 @@ namespace TDTS.Managers
 
         private void Update()
         {
-            if (InNightPause && Time.time >= nightPauseUntil) FinishNightPause();
+            if (InNightPause)
+            {
+                if (Time.time >= nightPauseUntil) FinishNightPause();
+                return;
+            }
 
             // R9: no answer in time counts as a decline
-            if (pendingTrade != null && Time.time - tradeOfferedAt > TradeTimeoutSeconds)
+            if (pendingTrade != null)
             {
-                AddLog("No answer in time.");
-                RespondToTrade(false);
+                if (Time.time - tradeOfferedAt >= TradeTimeoutSeconds)
+                {
+                    AddLog("No answer in time.");
+                    RespondToTrade(false);
+                }
+                return;
             }
+
+            if (TurnSecondsLeft == 0f && ActivePlayer is PlayerData player)
+                PlayTimedOutTurn(player);
         }
 
         public float TradeSecondsLeft => pendingTrade == null ? 0f : Mathf.Max(0f, TradeTimeoutSeconds - (Time.time - tradeOfferedAt));
+        public float TurnSecondsLeft => pendingTrade == null && !InNightPause &&
+            (currentState == GameState.DayPhase || currentState == GameState.NightPhase)
+            ? Mathf.Max(0f, turnDeadline - Time.time) : -1f;
+
+        private void PlayTimedOutTurn(PlayerData player)
+        {
+            timeoutBrain ??= new BotBrain(BotProfile.For(BotStrategy.Random), rng);
+            timeoutTable ??= new LiveBotTable(this);
+            List<BotMove> moves = timeoutBrain.RankMoves(timeoutTable, player);
+            bool night = currentState == GameState.NightPhase;
+
+            // Give each action type the same chance, regardless of how many cards or targets it has.
+            var choices = moves.Where(move => night
+                ? move.kind == MoveKind.Steal || move.kind == MoveKind.Swap
+                : move.kind == MoveKind.Trade || move.kind == MoveKind.PlayCard || move.kind == MoveKind.Scavenge)
+                .GroupBy(move => move.kind)
+                .OrderBy(_ => rng.Next())
+                .SelectMany(group => group);
+
+            int turn = turnNumber;
+            LogAction(player, $"{player.playerName} ran out of time. AI takes over.");
+            foreach (BotMove move in choices)
+            {
+                if (!timeoutTable.TryMove(player, move)) continue;
+                if (pendingTrade != null) timeoutTradeOffered = true;
+                else if (turnNumber == turn && !InNightPause) EndTurn();
+                return;
+            }
+
+            // A night without a steal or swap can still use a revealed Night card or peek.
+            if (night)
+            {
+                foreach (BotMove move in moves.Where(move => move.kind == MoveKind.PlayCard || move.kind == MoveKind.Peek))
+                {
+                    if (!timeoutTable.TryMove(player, move)) continue;
+                    if (turnNumber == turn && !InNightPause) EndTurn();
+                    return;
+                }
+            }
+            EndTurn();
+        }
 
         /// <summary>Spec setup S1 to S5.</summary>
         private void SetUpGame()
@@ -503,8 +562,8 @@ namespace TDTS.Managers
         }
 
         /// <summary>
-        /// There's no Pass: players use all their actions. This is true while the player still
-        /// has at least one action they could take, so a turn only ends early when nothing is possible.
+        /// Whether the player has at least one legal action. Used to end turns automatically
+        /// when no action is possible.
         /// </summary>
         public bool HasAnyMove(PlayerData player)
         {
@@ -618,6 +677,7 @@ namespace TDTS.Managers
 
             TradeOffer trade = pendingTrade;
             pendingTrade = null;
+            turnDeadline += Time.time - tradeOfferedAt;
 
             int handIndex = trade.to.hand.IndexOf(trade.wanted);
             if (!accept || handIndex < 0)
@@ -625,7 +685,8 @@ namespace TDTS.Managers
                 trade.from.hand.Add(trade.card); // still theirs, so they keep what they knew about it
                 AddLog($"{trade.to.playerName} declined the trade.");
                 NotifyHandsChanged();
-                EndTurnIfStuck();
+                if (timeoutTradeOffered) EndTurn();
+                else EndTurnIfStuck();
                 return;
             }
 
@@ -636,7 +697,8 @@ namespace TDTS.Managers
 
             LogAction(trade.from, $"{trade.from.playerName} traded a {trade.card.FrontName} for {trade.to.playerName}'s {given.FrontName}.");
             NotifyHandsChanged();
-            SpendAction();
+            if (timeoutTradeOffered && !limitActions) EndTurn();
+            else SpendAction();
         }
 
         // ---------- Night actions ----------
@@ -926,13 +988,23 @@ namespace TDTS.Managers
         // ---------- Ending a turn ----------
 
         /// <summary>
-        /// P5 Pass (Day) / P11 End Night turn. There's no Pass button any more: people must use their
-        /// actions, so this only goes through when they have no move left (or actions aren't limited).
+        /// Players may skip their turn during Trading Only, withdrawing any offer they made.
+        /// On other days they must use their available actions.
         /// Bots may still call it when none of their picks worked. At Night you must have peeked (R4).
         /// </summary>
         public bool PassTurn(PlayerData player)
         {
-            if (player == null || player != ActivePlayer || pendingTrade != null) return false;
+            if (player == null || player != ActivePlayer) return false;
+            bool tradingOnly = currentState == GameState.DayPhase && dayRule == DayRule.TradingOnly;
+            if (pendingTrade != null)
+            {
+                if (!tradingOnly || pendingTrade.from != player) return false;
+
+                player.hand.Add(pendingTrade.card);
+                pendingTrade = null;
+                LogAction(player, $"{player.playerName} withdrew their trade offer.");
+                NotifyHandsChanged();
+            }
 
             // Enter / the skip button during the Night pause ends the turn now
             if (InNightPause)
@@ -941,7 +1013,7 @@ namespace TDTS.Managers
                 return true;
             }
 
-            if (IsHuman(player) && HasAnyMove(player))
+            if (!tradingOnly && IsHuman(player) && HasAnyMove(player))
             {
                 Tell(player, "Finish your moves first.");
                 return false;
@@ -1028,6 +1100,8 @@ namespace TDTS.Managers
             foreach (PlayerData seat in PlayersInTurnOrderFrom(p))
                 if (!hadTurn.Contains(seat)) phaseTurnOrder.Add(seat);
             turnNumber++;
+            turnDeadline = Time.time + (currentState == GameState.NightPhase ? NightTurnSeconds : DayTurnSeconds);
+            timeoutTradeOffered = false;
             selectedTarget = null;
             selectedCardIndex = -1;
             stolenThisTurn = null;

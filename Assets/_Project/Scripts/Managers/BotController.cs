@@ -128,24 +128,12 @@ namespace TDTS.Managers
             BotBrain brain = BrainFor(bot);
             foreach (BotMove move in brain.RankMoves(table, bot))
             {
-                if (!TryMove(bot, move)) continue;
+                if (!table.TryMove(bot, move)) continue;
                 if (logThinking) Debug.Log($"[Bot] {bot.playerName} ({brain.Profile.Label}): {move.kind} - {move.reason}");
                 return move;
             }
             return null;
         }
-
-        private bool TryMove(PlayerData bot, BotMove move) => move.kind switch
-        {
-            MoveKind.Scavenge => gm.DrawCard(bot),
-            MoveKind.Trade => gm.OfferTrade(bot, move.handIndex, move.target, move.targetCardIndex),
-            MoveKind.PlayCard => gm.PlayCard(bot, move.handIndex, move.target),
-            MoveKind.Peek => gm.PeekCard(bot, move.handIndex),
-            MoveKind.Steal => gm.StealFrom(bot, move.target, move.targetCardIndex),
-            MoveKind.Swap => gm.SwapWith(bot, move.handIndex, move.target),
-            MoveKind.Convert => false, // conversion is only a Balance Simulator test so far
-            _ => gm.PassTurn(bot),
-        };
 
         // ---------- Memory ----------
 

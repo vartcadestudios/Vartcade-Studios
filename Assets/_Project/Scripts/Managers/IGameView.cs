@@ -46,6 +46,8 @@ namespace TDTS.Managers
         bool HasPendingTrade { get; }
         PlayerData TradeTo { get; }
         float TradeSecondsLeft { get; }
+        /// <summary>Seconds until the host chooses an action, or -1 when the turn clock isn't running.</summary>
+        float TurnSecondsLeft { get; }
         /// <summary>The card the offerer asked for, as an index into TradeTo's hand, or -1.</summary>
         int TradeWantedIndex { get; }
 

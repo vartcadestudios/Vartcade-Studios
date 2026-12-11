@@ -31,5 +31,17 @@ namespace TDTS.Bots
         public bool CanStealFrom(PlayerData thief, PlayerData victim) => true;
         public bool FrontUsed(CardData card) => card.frontUsed;
         public bool KeepsMorningCards => true;
+
+        public bool TryMove(PlayerData player, BotMove move) => move.kind switch
+        {
+            MoveKind.Scavenge => gm.DrawCard(player),
+            MoveKind.Trade => gm.OfferTrade(player, move.handIndex, move.target, move.targetCardIndex),
+            MoveKind.PlayCard => gm.PlayCard(player, move.handIndex, move.target),
+            MoveKind.Peek => gm.PeekCard(player, move.handIndex),
+            MoveKind.Steal => gm.StealFrom(player, move.target, move.targetCardIndex),
+            MoveKind.Swap => gm.SwapWith(player, move.handIndex, move.target),
+            MoveKind.Pass => gm.PassTurn(player),
+            _ => false,
+        };
     }
 }
